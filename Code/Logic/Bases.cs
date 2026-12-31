@@ -399,7 +399,7 @@ public sealed partial class Battle
 
 		var outside = building.ToWorld( local );
 		unit.Exit = outside;
-		unit.Path = new() { outside };
+		SetPath( unit, new() { outside } );
 		if ( building.Rally is { } rally ) unit.Path.AddRange( Paths.Find( outside, rally ) );
 		unit.Hauling = what.Economy.IsTruck;
 		return unit;

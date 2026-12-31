@@ -24,19 +24,20 @@ Easy to miss in the source:
 - Base plans are turned by 3π/4 around the command centre, but the buildings' own angles aren't.
 - `PolygonTrigger::updateBounds` adds where it should subtract, so areas have a larger radius than they look.
 - `processBaseBuilding` checks the building it has picked so far instead of the one it is looking at, so an automatic one is never picked by itself.
+- `getForwardSpeed2D` reads low for anyone not going straight along the map's axes, so units are up to 1.4 times faster on a diagonal.
+- Nothing stops a ground unit from clipping a building or a cliff. Only its path keeps it off, so don't add a hard stop: vehicles with wheels can't turn without rolling and would be stuck for good.
 
 ## Next, in order
 
-1. Finding a way, from `AIPathfind.cpp`
-2. Driving with wheels and treads, from `Locomotor.cpp`
-3. The rest of the README's [guesses and approximations](README.md#guesses-and-approximations)
-4. The Overlord's add-ons, capturing buildings and unmanned vehicles, and Speaker Towers
-5. Experience, generals' points and special powers
-6. A choice of side, map and difficulty, then America's and the GLA's economies
-7. Music, looping sounds, speech, particle effects, water, bridges and roads, aircraft, fog of war
-8. Menus and mouse pointers, missions, multiplayer
-9. Asked for by the owner, for later: cut voice lines as a setting, off by default. It adds lines that the game has but never plays to the matching unit's normal responses. They come only from the player's own install, through the mount: no audio from YouTube or anywhere else, and none in the repo. When a line's unit or action isn't clear, ask instead of guessing. It goes in the README's intentional differences. A first look found 88 voice events in `voice.ini` that no other data file names, many with recordings of their own, and 559 sound files that no event uses, not all of them voices
-10. Asked for by the owner, for later: a compatibility layer for existing mods. It loads mods the player has installed themselves on top of the original's files, in the override order of EA's source. Small mods that only change data come first, once all the sides work, then total conversions near feature parity. Mods that change the game's program need those changes ported one by one. No mod files go in the repo or a published build, and the Steam ownership check still applies. Until then, don't type unit, side or file names into the code where EA's reads them from data, because that would break mods
+1. Finding a way, from `AIPathfind.cpp`, and units blocking each other, from `AIUpdate.cpp` (`blockedBy`, `processCollision`)
+2. The rest of the README's [guesses and approximations](README.md#guesses-and-approximations)
+3. The Overlord's add-ons, capturing buildings and unmanned vehicles, and Speaker Towers
+4. Experience, generals' points and special powers
+5. A choice of side, map and difficulty, then America's and the GLA's economies
+6. Music, looping sounds, speech, particle effects, water, bridges and roads, aircraft, fog of war
+7. Menus and mouse pointers, missions, multiplayer
+8. Asked for by the owner, for later: cut voice lines as a setting, off by default. It adds lines that the game has but never plays to the matching unit's normal responses. They come only from the player's own install, through the mount: no audio from YouTube or anywhere else, and none in the repo. When a line's unit or action isn't clear, ask instead of guessing. It goes in the README's intentional differences. A first look found 88 voice events in `voice.ini` that no other data file names, many with recordings of their own, and 559 sound files that no event uses, not all of them voices
+9. Asked for by the owner, for later: a compatibility layer for existing mods. It loads mods the player has installed themselves on top of the original's files, in the override order of EA's source. Small mods that only change data come first, once all the sides work, then total conversions near feature parity. Mods that change the game's program need those changes ported one by one. No mod files go in the repo or a published build, and the Steam ownership check still applies. Until then, don't type unit, side or file names into the code where EA's reads them from data, because that would break mods
 
 ## Different on purpose
 
@@ -63,7 +64,7 @@ See the README's [intentional differences](README.md#intentional-differences). D
 | How units look and animate | `Code/Data/ModelState.cs`, `Code/Game/UnitModel.cs` | `W3DModelDraw.cpp`, `Drawable.cpp` | Ported; no in-between animations |
 | Weapons, armour and damage | `Code/Logic/Battle.cs` | `Weapon.cpp`, `WeaponSet.cpp`, `Armor.cpp` | Ported |
 | Choosing targets | `Code/Logic/Battle.cs` | `AIUpdate.cpp`, `AI.cpp`, `PartitionManager.cpp` | Ported; no line of sight or hitting back at far attackers |
-| Movement | `Code/Logic/Battle.cs` | `Locomotor.cpp` | Approximated: legs only |
+| Driving | `Code/Logic/Driving.cs` | `Locomotor.cpp`, `PhysicsUpdate.cpp`, `AIPathfind.cpp` (`computePointOnPath`) | Ported: legs, wheels and treads |
 | Finding a way | `Code/Logic/PathFinder.cs` | `AIPathfind.cpp` | Approximated |
 | Moving in groups | `Code/Logic/Battle.cs` | `AIGroup.cpp` | Approximated |
 | Building, power, training, selling | `Code/Logic/Bases.cs` | `BuildAssistant.cpp`, `Energy.cpp`, `ProductionUpdate.cpp`, `DozerAIUpdate.cpp` | Ported |

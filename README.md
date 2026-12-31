@@ -15,6 +15,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Steam ownership check | Lets an owner in; not tried on an account without the game |
 | Camera | The original's slope, starting height, angle of view and scrolling speed, with its values read from the installed game, and the changes listed under intentional differences. Checked in s&box from a script, not yet with a real mouse |
 | Unit animation and turning turrets | Works in s&box for the Crusader, Battlemaster, Ranger and Red Guard; other units not tried there |
+| Driving | Legs, wheels and treads by the original's rules: trucks swing wide and can back up, treads slow down to turn, and badly hurt units slow down. Tested outside s&box, where every type of Chinese vehicle tried gets to its exact spot at the speed in your install's data, and four of them in s&box |
 | Muzzle flashes | Hidden between shots; the moment of the flash has not been looked at on screen yet |
 | Weapon, explosion, engine, voice and death sounds | Play in s&box for the same four units; the levels haven't been compared with the original by ear |
 | Money, power, build times and what unlocks what | Tested with the original's data outside s&box, and in s&box |
@@ -27,7 +28,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Radar | China's, bought at the command centre, works in s&box: the map, units, what the camera sees, looking around by clicking it and the warning when you're attacked. Losing it with its building or without enough power is tested outside s&box. The warning sounds haven't been checked by ear |
 | Upgrades | China's Chain Guns, Black Napalm, Uranium Shells, Nuclear Tanks and Nationalism, tested outside s&box with the original's data; Chain Guns also researched in s&box. |
 | Hordes and Gattling guns that speed up | Tested outside s&box; the marker under units in a horde isn't shown yet |
-| Computer opponent | Runs the original's own skirmish scripts from your install: they decide what it builds, which teams it trains, when it attacks and what it guards. Tested outside s&box, where it beats a player who does nothing in about 6 minutes on normal, 10 on easy and 5 on hard, and one just like it in about 14. In s&box it was seen building its base, gathering supplies and training its first teams |
+| Computer opponent | Runs the original's own skirmish scripts from your install: they decide what it builds, which teams it trains, when it attacks and what it guards. Tested outside s&box, where it beats a player who does nothing in about 5 minutes on normal, 9 on easy and 6 to 7 on hard, where it builds defences first, and one just like it in about 16. In s&box it was seen building its base, gathering supplies and training its first teams |
 | Terrain | Shown in s&box, with one kind of ground fading into the next as the map says; some cliffs look stretched |
 | Team colours | Work in s&box, in the original's blue for you and red for the opponent |
 | Winning and losing | Works in s&box, by the original's rule for skirmishes |
@@ -38,14 +39,15 @@ The rule for this project is to port behaviour from EA's source and read values 
 
 **Invented here, although the original has its own answer**
 
-- Finding a way: a plain search over map cells that ignores how wide a unit is. Units that overlap push each other apart. The original's `AIPathfind.cpp` reserves cells for each unit instead
-- Every ground unit moves by the rules for legs. `Locomotor.cpp` has others for wheels and treads
+- Finding a way: a plain search over map cells that ignores how wide a unit is. Units that overlap push each other apart, and those standing still make way for those on the move. The original's `AIPathfind.cpp` reserves cells for each unit instead
+- When a building goes up in front of a moving unit, it finds a new way at once. How the original does that comes with `AIPathfind.cpp`
 - The look of tracers, rally lines and the selection box, and a limit of one mine message every 10 seconds
 
 **Simplified from the source**
 
 - Three or more units of a kind move in columns in the original; here they keep their places around the nearest one
 - The computer opponent skips what its scripts ask of things that aren't made yet: special powers, aircraft, capturing, hacking, and what goes on Overlords and Helixes. It never repairs bridges, and doesn't split up several opponents over several enemies. Units that guard look around their area all the time instead of only when something has just gone in or out
+- Hovercraft and climbers would move by the rules for legs, and nobody wanders from side to side. No unit you can make yet needs either. Vehicles don't lean or bounce as they drive
 - Supply trucks load beside a building instead of driving to the points inside its model
 - Soldiers in a building shoot from its edge instead of from the points in its model
 - Units don't hit back at an attacker out of their own reach, and don't check whether something blocks their view

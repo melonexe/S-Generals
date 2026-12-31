@@ -53,6 +53,16 @@ Console.WriteLine( "object and map checks done" );
   // straight-line time matches the unit's listed speed
   b = New( new MapFile( 200, 40, new byte[200 * 40] ) ); t1 = b.Add( objects["AmericaTankCrusader"], 1, new( 105, 205 ) ); b.Move( t1, new( 1505, 205 ) ); f = 0; while ( t1.Path.Count > 0 && f++ < 6000 ) b.Step();
   var ideal = 1400 / t1.Locomotor.Speed; Console.WriteLine( $"1400 units in {f} frames, at full speed {ideal:0}" ); Check( f >= ideal && f < ideal * 1.15f, "speed" );
+  // everyone gets to a spot behind them, wheels swing wide, treads turn where they are, and hurt units slow down
+  (int Frames, float Aside, float Backwards) Trip( string name, System.Numerics.Vector2 way, float health = 1 ) {
+    var q = New( new MapFile( 200, 80, new byte[200 * 80] ) ); var from = new System.Numerics.Vector2( 1005, 405 ); var u = q.Add( objects[name], 1, from ); u.Health *= health; q.Move( u, from + way );
+    int n = 0; float aside = 0, back = 0; while ( (u.Path.Count > 0 || u.Speed > 0) && n++ < 3000 ) { var was = u.Position; q.Step(); aside = Math.Max( aside, Math.Abs( u.Position.Y - 405 ) ); back += Math.Max( 0, -System.Numerics.Vector2.Dot( u.Position - was, u.Facing ) ); }
+    var arrived = n; for ( var i = 0; i < 60; i++ ) q.Step(); Check( arrived < 3000 && System.Numerics.Vector2.Distance( u.Position, from + way ) < 0.5f, $"{name} gets to {way} at {health}, is {System.Numerics.Vector2.Distance( u.Position, from + way ):0.0} off after {arrived}" ); return (arrived, aside, back); }
+  foreach ( var name in new[] { "ChinaVehicleSupplyTruck", "ChinaVehicleDozer", "ChinaTankBattleMaster", "ChinaTankGattling", "ChinaTankOverlord", "ChinaVehicleTroopCrawler", "ChinaInfantryRedguard" } ) {
+    var lo = ld[objects[name].Locomotors["SET_NORMAL"][0]]; var ahead = Trip( name, new( 600, 0 ) ); var behind = Trip( name, new( -300, 0 ) ); var near = Trip( name, new( -40, 0 ) ); var hurt = Trip( name, new( 600, 0 ), 0.3f );
+    Console.WriteLine( $"{name} {lo.Appearance}{(lo.CanReverse ? " can reverse" : "")}: ahead {ahead.Frames} frames, at full speed {600 / lo.Speed:0}, hurt {hurt.Frames}, at full speed {600 / lo.SpeedDamaged:0}; behind {behind.Frames}, {behind.Aside:0.0} aside, {behind.Backwards:0} backwards; just behind {near.Frames}, {near.Backwards:0} backwards" );
+    Check( ahead.Frames < 600 / lo.Speed * 1.3f && hurt.Frames >= 600 / lo.SpeedDamaged * 0.9f && hurt.Frames < 600 / lo.SpeedDamaged * 1.3f, name + " speed" );
+    Check( lo.Appearance != "FOUR_WHEELS" || behind.Aside > 5, name + " swings wide" ); Check( !lo.CanReverse || near.Backwards > 10, name + " backs up" ); }
   // one tank kills another in the number of shots its damage and armour give
   b = New( new MapFile( 200, 40, new byte[200 * 40] ) ); t1 = b.Add( objects["AmericaTankCrusader"], 1, new( 105, 205 ) ); var v = b.Add( objects["ChinaTankBattleMaster"], 0, new( 605, 205 ) );
   int shots = 0; b.Fired += ( _, _, _ ) => shots++; b.Attack( t1, v ); f = 0; while ( v.Alive && f++ < 6000 ) b.Step();

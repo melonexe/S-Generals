@@ -119,10 +119,16 @@ public sealed class Economy
 	}
 }
 
+/// <summary>How badly hurt something is.</summary>
+public enum Damage { None, Damaged, ReallyDamaged, Rubble }
+
 /// <summary>The numbers in gamedata.ini that building and supplies use. The defaults are for the test field.</summary>
 public sealed class GameRules
 {
 	public int StartingCash = 10000, BoxValue = 75;
+	/// <summary>Health below which things look and drive worse, and how bad it has to be before they slow down.</summary>
+	public float DamagedBelow = 0.7f, ReallyDamagedBelow = 0.35f;
+	public Damage SlowedWhen = Damage.ReallyDamaged;
 	public float SellShare = 0.5f, LowPowerPenalty = 1, LowPowerSlowest = 0.5f, LowPowerFastest = 0.8f;
 	/// <summary>What makes every weapon better.</summary>
 	public readonly WeaponBonuses Bonuses = new();
@@ -162,6 +168,9 @@ public sealed class GameRules
 				case "groupmoveclicktogatherareafactor": rules.GatherArea = field.Number; break;
 				case "guardoutermodifierhuman": rules.PlayerSight = field.Number; break;
 				case "guardoutermodifierai": rules.ComputerSight = field.Number; break;
+				case "unitdamagedthreshold": rules.DamagedBelow = field.Number; break;
+				case "unitreallydamagedthreshold": rules.ReallyDamagedBelow = field.Number; break;
+				case "movementpenaltydamagestate": rules.SlowedWhen = field.Text.ToUpperInvariant() switch { "PRISTINE" => Damage.None, "DAMAGED" => Damage.Damaged, "RUBBLE" => Damage.Rubble, _ => Damage.ReallyDamaged }; break;
 				case "supplybuildborder": rules.SupplyBorder = field.Number; break;
 				case "allowedheightvariationforbuilding": rules.HeightVariation = field.Number; break;
 			}

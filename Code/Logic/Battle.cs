@@ -50,7 +50,7 @@ public sealed partial class Unit
 
 	public Vector2 Position;
 	/// <summary>Radians. The turret's is relative to the body.</summary>
-	public float Angle, TurretAngle, Speed, Health;
+	public float Angle, TurretAngle, Health;
 	public List<Vector2> Path = new();
 	public Unit Target;
 
@@ -74,10 +74,9 @@ public sealed partial class Unit
 		// Unfinished buildings have no damaged look
 		if ( IsUnderConstruction && Alive ) yield break;
 
-		var health = Health / Template.MaxHealth;
 		if ( !Alive ) yield return Locomotor is null ? "RUBBLE" : "DYING";
-		else if ( health <= 0.1f ) yield return "REALLYDAMAGED";
-		else if ( health <= 0.5f ) yield return "DAMAGED";
+		else if ( Damage == Damage.ReallyDamaged ) yield return "REALLYDAMAGED";
+		else if ( Damage == Damage.Damaged ) yield return "DAMAGED";
 
 		if ( !Alive ) yield break;
 		if ( Path.Count > 0 ) yield return "MOVING";
@@ -130,7 +129,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		var locomotor = template.Locomotors.GetValueOrDefault( "SET_NORMAL" )?.FirstOrDefault() ?? "";
 		var unit = new Unit
 		{
-			Id = nextId++, Team = team, Template = template, Position = position, Angle = angle,
+			Id = nextId++, Rules = Rules, Team = team, Template = template, Position = position, Angle = angle,
 			Construction = construction,
 			Health = construction < 100 ? 1 : MathF.Max( template.MaxHealth, 1 ),
 			Boxes = template.Economy.StartingBoxes,
@@ -142,7 +141,11 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		unit.Guns = GunsFor( unit );
 		ApplyUpgrades( unit );
 		Units.Add( unit );
-		if ( unit.Locomotor is null ) Paths.Block( unit );
+		if ( unit.Locomotor is null )
+		{
+			Paths.Block( unit );
+			Reroute();
+		}
 		Added?.Invoke( unit );
 		return unit;
 	}
@@ -158,9 +161,9 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		if ( unit.Inside is not null ) return;
 		var wasMoving = unit.Path.Count > 0;
 		// Someone still in the building they came from first goes out through its door
-		if ( unit.Locomotor is null ) unit.Path = new();
-		else if ( Paths.IsOpen( unit.Position ) || (unit.Exit ?? Paths.Nearest( unit.Position )) is not { } outside ) unit.Path = Paths.Find( unit.Position, goal );
-		else unit.Path = [outside, .. Paths.Find( outside, goal )];
+		if ( unit.Locomotor is null ) unit.Path.Clear();
+		else if ( Paths.IsOpen( unit.Position ) || (unit.Exit ?? Paths.Nearest( unit.Position )) is not { } outside ) SetPath( unit, Paths.Find( unit.Position, goal ) );
+		else SetPath( unit, [outside, .. Paths.Find( outside, goal )] );
 		if ( !wasMoving && unit.Path.Count > 0 ) SetOff?.Invoke( unit );
 	}
 
@@ -293,9 +296,9 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			TurnTurret( unit, bearing );
 			error = AngleBetween( unit.TurretAngle, bearing );
 		}
-		else if ( unit.Path.Count == 0 && unit.Locomotor is { } locomotor )
+		else if ( unit.Path.Count == 0 && unit.Locomotor is not null )
 		{
-			unit.Angle += Math.Clamp( bearing, -locomotor.TurnRate, locomotor.TurnRate );
+			TurnTo( unit, unit.Angle + bearing );
 			error = AngleBetween( unit.Angle, MathF.Atan2( direction.Y, direction.X ) );
 		}
 		else if ( unit.Locomotor is null )
@@ -479,48 +482,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		return spot;
 	}
 
-	/// <summary>Turns toward the next point on the path, slowing down the more it has to turn.</summary>
-	// shortcut: every ground unit uses the walking rules, add wheels and treads when their handling should differ
-	void Drive( Unit unit )
-	{
-		if ( unit.Locomotor is not { } locomotor || unit.Inside is not null ) return;
-
-		var goalSpeed = 0f;
-		var topSpeed = MathF.Min( locomotor.Speed, unit.Duty?.Trail?.Speed ?? float.MaxValue );
-		if ( unit.Path.Count > 0 )
-		{
-			var next = unit.Path[0];
-			var reach = unit.Path.Count > 1 ? MathF.Max( MapFile.CellSize / 2, unit.Speed ) : MathF.Max( locomotor.CloseEnough, unit.Speed / 2 );
-			if ( Vector2.Distance( unit.Position, next ) <= reach )
-			{
-				unit.Path.RemoveAt( 0 );
-				if ( unit.Path.Count > 0 ) next = unit.Path[0];
-			}
-
-			if ( unit.Path.Count > 0 )
-			{
-				var direction = next - unit.Position;
-				var turn = AngleBetween( unit.Angle, MathF.Atan2( direction.Y, direction.X ) );
-				unit.Angle = Normalize( unit.Angle + Math.Clamp( turn, -locomotor.TurnRate, locomotor.TurnRate ) );
-				goalSpeed = (1 - MathF.Min( 1, MathF.Abs( turn ) / (MathF.PI / 4) )) * topSpeed;
-
-				var left = direction.Length();
-				for ( var i = 1; i < unit.Path.Count; i++ ) left += Vector2.Distance( unit.Path[i - 1], unit.Path[i] );
-				var slowDown = unit.Speed - locomotor.MinSpeed;
-				if ( slowDown > 0 && left < slowDown * slowDown / locomotor.Braking * 0.5f * 1.05f ) goalSpeed = MathF.Min( goalSpeed, MathF.Max( locomotor.MinSpeed, unit.Speed - locomotor.Braking ) );
-			}
-		}
-
-		unit.Speed = unit.Speed < goalSpeed
-			? MathF.Min( goalSpeed, unit.Speed + locomotor.Acceleration )
-			: MathF.Max( goalSpeed, unit.Speed - locomotor.Braking );
-		if ( TryPlace( unit, unit.Position + unit.Facing * unit.Speed ) || unit.Path.Count == 0 || Frame < unit.NextPathFrame ) return;
-
-		// Pushed off its way, or something was built on it
-		unit.NextPathFrame = Frame + IniFile.FramesPerSecond;
-		Go( unit, unit.Path[^1] );
-	}
-
+	/// <summary>Moves a unit unless that would push it onto ground it can't use.</summary>
 	bool TryPlace( Unit unit, Vector2 position )
 	{
 		// A unit already on blocked ground may leave it
@@ -529,11 +491,10 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			unit.Position = position;
 			return true;
 		}
-		unit.Speed = 0;
 		return false;
 	}
 
-	/// <summary>Pushes overlapping units apart.</summary>
+	/// <summary>Pushes overlapping units apart. Someone standing makes way for someone moving, or parked trucks would hold up a dozer for minutes.</summary>
 	// shortcut: checks every pair, use a grid once there are a few hundred units
 	void Separate()
 	{
@@ -549,8 +510,9 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 				if ( overlap <= 0 ) continue;
 
 				var push = (offset.LengthSquared() > 0.001f ? Vector2.Normalize( offset ) : new Vector2( 1, 0 )) * MathF.Min( overlap / 2, 1 );
-				TryPlace( a, a.Position - push );
-				TryPlace( b, b.Position + push );
+				bool isMovingA = a.Path.Count > 0, isMovingB = b.Path.Count > 0;
+				if ( !isMovingA || isMovingB ) TryPlace( a, a.Position - push );
+				if ( !isMovingB || isMovingA ) TryPlace( b, b.Position + push );
 			}
 		}
 	}

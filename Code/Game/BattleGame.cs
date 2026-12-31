@@ -190,7 +190,7 @@ public sealed class BattleGame : Component
 			sounds.PlayEffect( weapon.FireFX, unit.Team, from, delay );
 		};
 		battle.Landed += ( weapon, at ) => sounds.PlayEffect( weapon.DetonationFX, 0, GroundPoint( at ) );
-		battle.SetOff += unit => sounds.PlayOwn( unit, unit.Health <= unit.Template.MaxHealth * 0.1f ? "SoundMoveStartDamaged" : "SoundMoveStart", GroundPoint( unit.Position ) );
+		battle.SetOff += unit => sounds.PlayOwn( unit, unit.Damage >= Damage.ReallyDamaged ? "SoundMoveStartDamaged" : "SoundMoveStart", GroundPoint( unit.Position ) );
 		battle.Died += ( unit, type ) =>
 		{
 			var stay = 0f;

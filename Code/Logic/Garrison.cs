@@ -55,7 +55,7 @@ public sealed partial class Battle
 		&& building.Garrison.Count < building.Template.GarrisonMax && (building.Team == unit.Team || building.Team == 0)
 		&& unit.Template.KindOf.Contains( "INFANTRY" ) && !unit.Template.KindOf.Contains( "NO_GARRISON" ) && !IsTooDamaged( building );
 
-	static bool IsTooDamaged( Unit building ) => building.Health <= building.Template.MaxHealth * 0.1f && !building.Template.KindOf.Contains( "GARRISONABLE_UNTIL_DESTROYED" );
+	static bool IsTooDamaged( Unit building ) => building.Damage >= Damage.ReallyDamaged && !building.Template.KindOf.Contains( "GARRISONABLE_UNTIL_DESTROYED" );
 
 	public bool Enter( Unit unit, Unit building )
 	{
@@ -75,7 +75,7 @@ public sealed partial class Battle
 		if ( !isThere || !CanEnter( unit, building ) ) return;
 
 		Stop( unit );
-		(unit.Inside, unit.Position, unit.Speed) = (building, building.Position, 0);
+		(unit.Inside, unit.Position, unit.Velocity) = (building, building.Position, default);
 		if ( building.Garrison.Count == 0 ) (building.TeamWhenEmpty, building.Team) = (building.Team, unit.Team);
 		building.Garrison.Add( unit );
 		Entered?.Invoke( unit, building );

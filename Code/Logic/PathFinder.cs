@@ -56,6 +56,9 @@ public sealed class PathFinder
 		}
 	}
 
+	/// <summary>On the map and not a cliff. Buildings don't count.</summary>
+	public bool IsGround( Vector2 at ) => Cell( at ) >= 0 && !IsCliff( at );
+
 	/// <summary>How far the playable area goes.</summary>
 	public Vector2 Size => new Vector2( width, height ) * MapFile.CellSize;
 
@@ -187,7 +190,7 @@ public sealed class PathFinder
 		return result;
 	}
 
-	bool IsClear( Vector2 a, Vector2 b )
+	public bool IsClear( Vector2 a, Vector2 b )
 	{
 		// Checks a strip half a cell to each side, so the unit's sides stay off the cliff too
 		var steps = (int)(Vector2.Distance( a, b ) / (MapFile.CellSize / 4)) + 1;

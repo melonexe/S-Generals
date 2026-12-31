@@ -138,7 +138,12 @@ public sealed class LocomotorTemplate
 {
 	public string Name, Appearance = "OTHER";
 	public string[] Surfaces = [];
-	public float Speed, MinSpeed, TurnRate, Acceleration, Braking = float.MaxValue, CloseEnough = 1;
+	public float Speed, MinSpeed, TurnRate, Acceleration, Braking = 99999, CloseEnough = 1, MinTurnSpeed = 99999, ExtraFriction;
+	/// <summary>The same for units that are badly hurt.</summary>
+	public float SpeedDamaged = -1, TurnRateDamaged = -1, AccelerationDamaged = -1;
+	/// <summary>Where on its body it turns, from -1 at the back to 1 at the front.</summary>
+	public float TurnPivot;
+	public bool CanReverse;
 
 	public LocomotorTemplate( IniFile.Block block )
 	{
@@ -151,12 +156,23 @@ public sealed class LocomotorTemplate
 				case "Speed": Speed = field.Speed; break;
 				case "MinSpeed": MinSpeed = field.Speed; break;
 				case "TurnRate": TurnRate = field.RadiansPerFrame; break;
+				case "SpeedDamaged": SpeedDamaged = field.Speed; break;
+				case "TurnRateDamaged": TurnRateDamaged = field.RadiansPerFrame; break;
+				case "AccelerationDamaged": AccelerationDamaged = field.Acceleration; break;
+				case "MinTurnSpeed": MinTurnSpeed = field.Speed; break;
+				case "Extra2DFriction": ExtraFriction = field.Speed; break;
+				case "TurnPivotOffset": TurnPivot = field.Number; break;
+				case "CanMoveBackwards": CanReverse = field.Flag; break;
 				case "Acceleration": Acceleration = field.Acceleration; break;
 				case "Braking": Braking = field.Acceleration; break;
 				case "Appearance": Appearance = field.Text; break;
 				case "CloseEnoughDist": CloseEnough = field.Number; break;
 			}
 		}
+
+		if ( SpeedDamaged < 0 ) SpeedDamaged = Speed;
+		if ( TurnRateDamaged < 0 ) TurnRateDamaged = TurnRate;
+		if ( AccelerationDamaged < 0 ) AccelerationDamaged = Acceleration;
 
 		// Winged craft can't stop in the air
 		if ( Appearance == "WINGS" && MinSpeed <= 0 ) MinSpeed = 0.01f;
