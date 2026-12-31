@@ -55,7 +55,11 @@ public static class IniFile
 	}
 
 	/// <summary>Parent is what an ObjectReskin copies, or the tag of a module.</summary>
-	public sealed record Block( string Type, string Name, string Parent, List<Field> Fields, List<Block> Children );
+	public sealed record Block( string Type, string[] Words, List<Field> Fields, List<Block> Children )
+	{
+		public string Name => Words.ElementAtOrDefault( 0 ) ?? "";
+		public string Parent => Words.ElementAtOrDefault( 1 ) ?? "";
+	}
 
 	/// <summary>Words that open a block inside an Object. Everything else is a field.</summary>
 	static readonly HashSet<string> nested = new( StringComparer.OrdinalIgnoreCase )
@@ -81,9 +85,14 @@ public static class IniFile
 			}
 			else if ( open.Count == 0 || (nested.Contains( words[0] ) && !IsTurretName( words )) )
 			{
-				var block = new Block( words[0], words.ElementAtOrDefault( 1 ) ?? "", words.ElementAtOrDefault( 2 ) ?? "", new(), new() );
+				var block = new Block( words[0], words[1..], new(), new() );
 				if ( open.Count > 0 ) open.Peek().Children.Add( block );
 				open.Push( block );
+			}
+			else if ( words[0].Equals( "AliasConditionState", StringComparison.OrdinalIgnoreCase ) )
+			{
+				// Has no End, but is kept with the states because it renames the one before it
+				open.Peek().Children.Add( new Block( words[0], words[1..], new(), new() ) );
 			}
 			else
 			{

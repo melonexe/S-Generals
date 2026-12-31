@@ -2,7 +2,7 @@
 
 An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hour* from your own copy of the game, with the aim of making it playable in s&box. The code is ported to C# from the source EA released under the GPL.
 
-**This is an early slice, not the full game.** You can move a few units and fight, with no bases, building or opponent AI. It has only been run on the built-in test field so far, not yet with the original's units and maps in s&box.
+**This is an early slice, not the full game.** You can move a few units and fight, with no bases, building or opponent AI. It has been run in the s&box editor with the original's units on one of its maps, Alpine Assault.
 
 ## What works
 
@@ -11,9 +11,11 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Reading archives, models, units, weapons and maps | Tested outside s&box on a full Zero Hour install; all 150 maps read |
 | Moving, finding a path, shooting, damage and armour | Tested with the original's unit data outside s&box, and in s&box on the test field |
 | Selecting units and giving orders with the mouse | Written; the mouse buttons themselves are not tested yet |
-| Showing the original's textures, models and maps in s&box | Written and compiles, not yet run in s&box |
-| Steam ownership check | Written and compiles, not yet run in s&box |
-| Animation, turning turrets, sound, blended terrain, water, aircraft, bases | Not started |
+| Showing the original's textures, models and maps in s&box | Works in the s&box editor on Alpine Assault; other maps not tried there |
+| Steam ownership check | Lets an owner in; not tried on an account without the game |
+| Unit animation and turning turrets | Works in s&box for the Crusader, Battlemaster, Ranger and Red Guard; other units not tried there |
+| Muzzle flashes | Hidden between shots; the moment of the flash has not been looked at on screen yet |
+| Sound, blended terrain, team colours, water, aircraft, bases | Not started |
 
 ## Trying it
 
@@ -23,6 +25,7 @@ Open the project in s&box and press Play. Without Zero Hour on Steam you get a s
 - Right click: move, or attack what you clicked
 - W, A, S, D: move the camera
 - Mouse wheel: zoom
+
 ## You need your own copy
 
 No game files are included here, and none will be added. The mount loads them only when Steam says that you own Zero Hour (app 2732960) and it is installed. Copies from the EA app or a disc are not recognised.

@@ -68,11 +68,11 @@ public sealed class GameFiles
 	public Texture TerrainTexture( string name )
 		=> TerrainTextures.TryGetValue( name, out var file ) ? Texture.Load( $"mount://{Mount}/art/terrain/{file.ToLowerInvariant()}.vtex" ) : null;
 
-	/// <summary>Null when the object has no model, or its model isn't in the game.</summary>
-	public Model ModelOf( ObjectTemplate template )
+	/// <summary>Null when there is no name, or no such model in the game.</summary>
+	public Model ModelOf( string name )
 	{
-		if ( IsTestField || template.Model == "" ) return null;
-		var path = $"mount://{Mount}/art/w3d/{template.Model.ToLowerInvariant()}.w3d.vmdl";
+		if ( IsTestField || string.IsNullOrEmpty( name ) ) return null;
+		var path = $"mount://{Mount}/art/w3d/{name.ToLowerInvariant()}.w3d.vmdl";
 		return Directory.Get( Mount )?.GetByPath( path ) is null ? null : Model.Load( path );
 	}
 }

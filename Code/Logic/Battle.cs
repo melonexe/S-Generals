@@ -30,10 +30,13 @@ using System.Numerics;
 
 public sealed class Unit
 {
-	public sealed class Gun( WeaponTemplate template )
+	public sealed class Gun( WeaponTemplate template, char slot )
 	{
 		public readonly WeaponTemplate Template = template;
-		public int Ammo = template.ClipSize, ReadyFrame;
+		/// <summary>A, B or C, as the original's conditions name them.</summary>
+		public readonly char Slot = slot;
+		public int Ammo = template.ClipSize, ReadyFrame, LastShotFrame = -1;
+		public bool Reloading;
 	}
 
 	public int Id, Team;
@@ -52,10 +55,33 @@ public sealed class Unit
 	public bool Chase;
 	public int NextPathFrame;
 
+	/// <summary>The gun in use while the target is in range.</summary>
+	public Gun Firing;
+
 	public bool Alive => Health > 0;
 	public float Radius => Template.Geometry == "BOX" ? new Vector2( Template.MajorRadius, Template.MinorRadius ).Length() : Template.MajorRadius;
 	public Vector2 Facing => new( MathF.Cos( Angle ), MathF.Sin( Angle ) );
-}
+
+	/// <summary>What the unit is doing, in the words the original's object files pick models and animations by.</summary>
+	public IEnumerable<string> Conditions( int frame )
+	{
+		var health = Health / Template.MaxHealth;
+		if ( !Alive ) yield return Locomotor is null ? "RUBBLE" : "DYING";
+		else if ( health <= 0.1f ) yield return "REALLYDAMAGED";
+		else if ( health <= 0.5f ) yield return "DAMAGED";
+
+		if ( !Alive ) yield break;
+		if ( Path.Count > 0 ) yield return "MOVING";
+		if ( Firing is not { } gun ) yield break;
+
+		yield return $"USING_WEAPON_{gun.Slot}";
+		var sinceShot = frame - gun.LastShotFrame;
+		yield return gun.LastShotFrame < 0 ? $"BETWEEN_FIRING_SHOTS_{gun.Slot}"
+			: sinceShot < gun.Template.PreAttackDelay ? $"PREATTACK_{gun.Slot}"
+			: sinceShot == gun.Template.PreAttackDelay ? $"FIRING_{gun.Slot}"
+			: gun.Reloading && frame < gun.ReadyFrame ? $"RELOADING_{gun.Slot}"
+			: $"BETWEEN_FIRING_SHOTS_{gun.Slot}";
+	}}
 
 /// <summary>The rules of a battle, stepped 30 times a second. Knows nothing about s&box.</summary>
 // shortcut: ground units only, and no veterancy, upgrades, fog of war or bonuses, add each with its feature
@@ -82,9 +108,9 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 	{
 		var locomotor = template.Locomotors.GetValueOrDefault( "SET_NORMAL" )?.FirstOrDefault() ?? "";
 		var guns = new[] { "PRIMARY", "SECONDARY", "TERTIARY" }
-			.Select( x => weapons.GetValueOrDefault( template.WeaponIn( x ) ?? "" ) )
-			.Where( x => x is not null )
-			.Select( x => new Unit.Gun( x ) );
+			.Select( ( x, i ) => (Weapon: weapons.GetValueOrDefault( template.WeaponIn( x ) ?? "" ), Slot: "ABC"[i]) )
+			.Where( x => x.Weapon is not null )
+			.Select( x => new Unit.Gun( x.Weapon, x.Slot ) );
 
 		var unit = new Unit
 		{
@@ -136,6 +162,7 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 
 	void Fight( Unit unit )
 	{
+		unit.Firing = null;
 		if ( unit.Guns.Length == 0 ) return;
 		if ( unit.Target is { Alive: false } ) Stop( unit );
 
@@ -165,6 +192,10 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 		}
 
 		if ( unit.Chase ) unit.Path.Clear();
+
+		// Without a turret a unit has to stop to shoot
+		if ( !unit.Template.HasTurret && unit.Path.Count > 0 ) return;
+		unit.Firing = gun;
 
 		var direction = target.Position - unit.Position;
 		var bearing = AngleBetween( unit.Angle, MathF.Atan2( direction.Y, direction.X ) );
@@ -207,14 +238,18 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 		shots.Add( new Shot( Frame + weapon.PreAttackDelay + (delay < 1 ? 0 : (int)MathF.Ceiling( delay )), unit, weapon.ScatterRadius > 0 ? null : target, position, weapon ) );
 		Fired?.Invoke( unit, weapon, position );
 
+		gun.LastShotFrame = Frame;
+
 		// No clip size means it never has to reload
 		if ( weapon.ClipSize > 0 && --gun.Ammo <= 0 )
 		{
 			gun.Ammo = weapon.ClipSize;
+			gun.Reloading = true;
 			gun.ReadyFrame = Frame + Math.Max( weapon.ClipReloadFrames, 1 );
 		}
 		else
 		{
+			gun.Reloading = false;
 			gun.ReadyFrame = Frame + Math.Max( random.Next( weapon.MinShotDelay, weapon.MaxShotDelay + 1 ), 1 );
 		}
 		gun.ReadyFrame += weapon.PreAttackDelay;

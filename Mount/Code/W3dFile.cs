@@ -30,7 +30,7 @@ using Vec3 = System.Numerics.Vector3;
 
 namespace GeneralsMount;
 
-/// <summary>The meshes, skeleton and object list of one .w3d file.</summary>
+/// <summary>The meshes, skeleton, object list and animations of one .w3d file.</summary>
 public sealed class W3dFile
 {
 	const int NameLength = 16;
@@ -64,17 +64,22 @@ public sealed class W3dFile
 	}
 
 	public readonly record struct Shader( bool AlphaTest, bool Translucent, bool Additive );
-	public readonly record struct Pivot( string Name, int Parent, Mat4 World );
+	public readonly record struct Pivot( string Name, int Parent, Mat4 Local, Mat4 World );
 	public readonly record struct SubObject( string Name, int Bone );
 
 	public List<Mesh> Meshes { get; } = new();
 	public List<Pivot> Pivots { get; } = new();
+	public List<W3dAnimation> Animations { get; } = new();
 
 	/// <summary>Objects of the most detailed level, which the format stores last.</summary>
 	public List<SubObject> Objects { get; private set; } = new();
 
 	/// <summary>Skeleton the object list uses, often in a file of its own.</summary>
 	public string HierarchyName { get; private set; }
+
+	/// <summary>The skeleton a file that starts with an animation is for, from its first 52 bytes.</summary>
+	public static string AnimatedHierarchy( byte[] start )
+		=> start.Length >= 52 && UInt( start ) is 0x200 or 0x280 ? Text( start.AsSpan( 36, NameLength ) ) : null;
 
 	public W3dFile( byte[] bytes )
 	{
@@ -84,12 +89,13 @@ public sealed class W3dFile
 			{
 				case 0x000: Meshes.Add( ReadMesh( data ) ); break;
 				case 0x100: ReadHierarchy( data ); break;
+				case 0x200 or 0x280: Animations.Add( new( data, type == 0x280 ) ); break;
 				case 0x700: ReadHLod( data ); break;
 			}
 		}
 	}
 
-	static List<(uint Type, ReadOnlyMemory<byte> Data)> Chunks( ReadOnlyMemory<byte> data )
+	internal static List<(uint Type, ReadOnlyMemory<byte> Data)> Chunks( ReadOnlyMemory<byte> data )
 	{
 		var chunks = new List<(uint, ReadOnlyMemory<byte>)>();
 		while ( data.Length >= 8 )
@@ -104,20 +110,20 @@ public sealed class W3dFile
 		return chunks;
 	}
 
-	static uint UInt( ReadOnlySpan<byte> data ) => BinaryPrimitives.ReadUInt32LittleEndian( data );
-	static float Float( ReadOnlySpan<byte> data ) => BinaryPrimitives.ReadSingleLittleEndian( data );
+	internal static uint UInt( ReadOnlySpan<byte> data ) => BinaryPrimitives.ReadUInt32LittleEndian( data );
+	internal static float Float( ReadOnlySpan<byte> data ) => BinaryPrimitives.ReadSingleLittleEndian( data );
 	static Vec3 ReadVec3( ReadOnlySpan<byte> data ) => new( Float( data ), Float( data[4..] ), Float( data[8..] ) );
 
-	delegate T Reader<T>( ReadOnlySpan<byte> record );
+	internal delegate T Reader<T>( ReadOnlySpan<byte> record );
 
-	static T[] Array<T>( ReadOnlyMemory<byte> data, int stride, Reader<T> read )
+	internal static T[] Array<T>( ReadOnlyMemory<byte> data, int stride, Reader<T> read )
 	{
 		var items = new T[data.Length / stride];
 		for ( int i = 0; i < items.Length; i++ ) items[i] = read( data.Span.Slice( i * stride, stride ) );
 		return items;
 	}
 
-	static string Text( ReadOnlySpan<byte> data )
+	internal static string Text( ReadOnlySpan<byte> data )
 	{
 		var end = data.IndexOf( (byte)0 );
 		return Encoding.Latin1.GetString( end < 0 ? data : data[..end] );
@@ -126,7 +132,7 @@ public sealed class W3dFile
 	static Mesh ReadMesh( ReadOnlyMemory<byte> data )
 	{
 		var mesh = new Mesh();
-		var hasPass = false;
+		var passes = new List<ReadOnlyMemory<byte>>();
 
 		foreach ( var (type, chunk) in Chunks( data ) )
 		{
@@ -159,11 +165,21 @@ public sealed class W3dFile
 						foreach ( var (field, value) in Chunks( texture ) )
 							if ( field == 0x32 ) mesh.Textures.Add( Text( value.Span ) );
 					break;
-				// shortcut: first pass and stage only, add the rest when detail and glow layers are drawn
-				case 0x38 when !hasPass:
-					hasPass = true;
-					ReadPass( mesh, chunk );
-					break;
+				case 0x38: passes.Add( chunk ); break;
+			}
+		}
+
+		// shortcut: draws one pass and stage, add the rest when night glow and reflections are drawn
+		if ( passes.Count > 0 ) ReadPass( mesh, passes[0] );
+		if ( passes.Count > 1 )
+		{
+			// A see-through second pass is the real surface, laid over a reflection of the sky that only shows in windows
+			var over = new Mesh();
+			ReadPass( over, passes[1] );
+			if ( over.ShaderIds.Length > 0 && over.ShaderIds[0] < mesh.Shaders.Count && mesh.Shaders[(int)over.ShaderIds[0]].Translucent )
+			{
+				(mesh.TextureIds, mesh.TexCoords) = (over.TextureIds, over.TexCoords);
+				mesh.ShaderIds = [];
 			}
 		}
 
@@ -204,7 +220,7 @@ public sealed class W3dFile
 				var q = rest[(NameLength + 28)..];
 				var local = Mat4.CreateFromQuaternion( new Quat( ReadVec3( q ), Float( q[12..] ) ) );
 				local.Translation = ReadVec3( rest[(NameLength + 4)..] );
-				Pivots.Add( new Pivot( Text( rest[..NameLength] ), parent, parent < 0 ? local : local * Pivots[parent].World ) );
+				Pivots.Add( new Pivot( Text( rest[..NameLength] ), parent, local, parent < 0 ? local : local * Pivots[parent].World ) );
 			}
 		}
 	}

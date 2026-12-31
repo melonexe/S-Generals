@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Sandbox;
 using Sandbox.Mounting;
@@ -15,6 +17,9 @@ public sealed class GeneralsZeroHourMount : BaseGameMount
 
 	public BigArchives Archives { get; private set; }
 
+	/// <summary>Skeleton name to the files holding animations for it.</summary>
+	internal Dictionary<string, List<string>> Animations { get; } = new( StringComparer.OrdinalIgnoreCase );
+
 	protected override void Initialize( InitializeContext context )
 	{
 		// Cleared first: IsOwned only asks Steam while IsInstalled is false, and Steam can report leftovers of unowned games as installed
@@ -29,6 +34,7 @@ public sealed class GeneralsZeroHourMount : BaseGameMount
 	{
 		Archives = new BigArchives( files.FindFile( "/", "*.big", true ), x => files.OpenRead( x ) );
 
+		Animations.Clear();
 		foreach ( var path in Archives.Paths )
 		{
 			if ( path.EndsWith( ".dds" ) || path.EndsWith( ".tga" ) )
@@ -38,9 +44,16 @@ public sealed class GeneralsZeroHourMount : BaseGameMount
 			else if ( path.EndsWith( ".map" ) )
 				context.Add( ResourceType.Binary, path, new ArchiveData( path ) );
 
-			// Animations share the extension, and start with an animation chunk
-			else if ( path.EndsWith( ".w3d" ) && Archives.ReadHeader( path ) is not (0x200 or 0x280) )
-				context.Add( ResourceType.Model, path, new ArchiveModel( path ) );
+			else if ( path.EndsWith( ".w3d" ) )
+			{
+				// Animations share the extension, and load with the models that use their skeleton
+				if ( W3dFile.AnimatedHierarchy( Archives.Read( path, 52 ) ) is not { } skeleton )
+					context.Add( ResourceType.Model, path, new ArchiveModel( path ) );
+				else if ( Animations.TryGetValue( skeleton, out var files ) )
+					files.Add( path );
+				else
+					Animations[skeleton] = [path];
+			}
 		}
 
 		IsMounted = true;

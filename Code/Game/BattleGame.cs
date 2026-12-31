@@ -18,6 +18,8 @@ public sealed class BattleGame : Component
 	sealed class View
 	{
 		public GameObject Object;
+		/// <summary>Null when the unit is shown as a box.</summary>
+		public UnitModel Model;
 		public Vector3 From, To;
 		public float FromAngle, ToAngle;
 	}
@@ -27,6 +29,7 @@ public sealed class BattleGame : Component
 	readonly Dictionary<Unit, View> views = new();
 	readonly List<(Vector3 From, Vector3 To, float Until)> tracers = new();
 	readonly HashSet<Unit> selected = new();
+	readonly List<(UnitModel Model, GameObject Object, float Until)> dead = new();
 	string message = "Loading";
 	Vector3 focus;
 	float zoom = 450, behind;
@@ -60,7 +63,7 @@ public sealed class BattleGame : Component
 		battle.Fired += ( unit, _, at ) => tracers.Add( (GroundPoint( unit.Position ) + Vector3.Up * unit.Template.Height * 0.8f, GroundPoint( at ) + Vector3.Up * 5, Time.Now + 0.08f) );
 		battle.Died += unit =>
 		{
-			if ( views.Remove( unit, out var view ) ) view.Object.Destroy();
+			if ( views.Remove( unit, out var view ) ) Bury( view );
 			selected.Remove( unit );
 		};
 
@@ -79,7 +82,7 @@ public sealed class BattleGame : Component
 			if ( (item.Flags & 0xfe) != 0 || !files.Objects.TryGetValue( item.Name, out var template ) ) continue;
 			var position = new Vector2( item.X, item.Y );
 			if ( template.KindOf.Contains( "STRUCTURE" ) ) AddUnit( item.Name, 0, position, item.Angle );
-			else if ( files.ModelOf( template ) is { } model ) AddModel( item.Name, model, GroundPoint( position ) + Vector3.Up * item.Z, item.Angle, template.Scale );
+			else if ( files.ModelOf( template.Model ) is { } model ) AddModel( item.Name, model, GroundPoint( position ) + Vector3.Up * item.Z, item.Angle, template.Scale );
 		}
 
 		var home = StartOf( map, 1 );
@@ -106,21 +109,35 @@ public sealed class BattleGame : Component
 		var template = files.Objects[name];
 		var unit = battle.Add( template, team, position, angle );
 		var ground = GroundPoint( position );
-		var model = files.ModelOf( template );
-		var view = AddModel( name, model ?? Model.Load( "models/dev/box.vmdl" ), ground, angle, template.Scale );
+		var model = files.ModelOf( template.Model );
+		var view = model is null ? AddModel( name, Model.Load( "models/dev/box.vmdl" ), ground, angle ) : AddModel<SkinnedModelRenderer>( name, model, ground, angle, template.Scale );
 		if ( model is null )
 		{
 			// The dev box is 50 units wide and centred on its middle
 			view.LocalScale = new Vector3( template.MajorRadius * 2, template.MinorRadius * 2, template.Height ) / 50;
 			view.GetComponent<ModelRenderer>().Tint = TeamColor( team );
 		}
-		views[unit] = new View { Object = view, From = ground, To = ground, FromAngle = angle, ToAngle = angle };
+		var unitModel = model is null ? null : new UnitModel( unit, files, view.GetComponent<SkinnedModelRenderer>() );
+		unitModel?.Update( battle.Frame );
+		views[unit] = new View { Object = view, Model = unitModel, From = ground, To = ground, FromAngle = angle, ToAngle = angle };
 	}
 
-	GameObject AddModel( string name, Model model, Vector3 position, float angle, float scale = 1 )
+	/// <summary>Leaves a unit's body or a building's ruins behind when the original has them.</summary>
+	// shortcut: bodies vanish after a few seconds, the original sinks them into the ground
+	void Bury( View view )
+	{
+		view.Model?.Update( battle.Frame );
+		if ( view.Model?.Shows( "RUBBLE" ) == true ) return;
+		if ( view.Model?.Shows( "DYING" ) == true ) dead.Add( (view.Model, view.Object, Time.Now + 5) );
+		else view.Object.Destroy();
+	}
+
+	GameObject AddModel( string name, Model model, Vector3 position, float angle, float scale = 1 ) => AddModel<ModelRenderer>( name, model, position, angle, scale );
+
+	GameObject AddModel<T>( string name, Model model, Vector3 position, float angle, float scale ) where T : ModelRenderer, new()
 	{
 		var item = new GameObject( GameObject, true, name ) { WorldPosition = position, WorldRotation = Rotation.FromYaw( angle.RadianToDegree() ), LocalScale = scale };
-		item.AddComponent<ModelRenderer>().Model = model;
+		item.AddComponent<T>().Model = model;
 		return item;
 	}
 
@@ -147,10 +164,14 @@ public sealed class BattleGame : Component
 			{
 				(view.From, view.FromAngle) = (view.To, view.ToAngle);
 				(view.To, view.ToAngle) = (GroundPoint( unit.Position ), unit.Angle);
+				view.Model?.Update( battle.Frame );
 			}
 		}
 
 		foreach ( var (unit, view) in views ) Show( unit, view );
+
+		foreach ( var body in dead.Where( x => x.Until < Time.Now ) ) body.Object.Destroy();
+		dead.RemoveAll( x => x.Until < Time.Now );
 
 		tracers.RemoveAll( x => x.Until < Time.Now );
 		foreach ( var tracer in tracers ) DebugOverlay.Line( tracer.From, tracer.To, new Color( 1, 0.85f, 0.4f ) );
@@ -160,12 +181,12 @@ public sealed class BattleGame : Component
 	{
 		var position = Vector3.Lerp( view.From, view.To, behind );
 		var angle = view.FromAngle + MathF.IEEERemainder( view.ToAngle - view.FromAngle, MathF.Tau ) * behind;
-		var boxed = files.ModelOf( unit.Template ) is null;
-		view.Object.WorldPosition = boxed ? position + Vector3.Up * unit.Template.Height / 2 : position;
-		view.Object.WorldRotation = Rotation.FromYaw( angle.RadianToDegree() );
+		var place = view.Object.WorldTransform.WithRotation( Rotation.FromYaw( angle.RadianToDegree() ) );
+		if ( view.Model is not null ) view.Model.Show( place.WithPosition( position ), unit.TurretAngle, battle.Frame );
+		else view.Object.WorldTransform = place.WithPosition( position + Vector3.Up * unit.Template.Height / 2 );
 
-		// shortcut: the turret is a line on test units and doesn't turn on real models, turn its bone once models have bones
-		if ( boxed && unit.Template.HasTurret )
+		// Test units are plain boxes, so their turret is a line
+		if ( view.Model is null && unit.Template.HasTurret )
 		{
 			var barrel = Rotation.FromYaw( (angle + unit.TurretAngle).RadianToDegree() ).Forward;
 			var top = position + Vector3.Up * (unit.Template.Height + 2);

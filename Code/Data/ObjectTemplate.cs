@@ -44,7 +44,13 @@ public sealed class ObjectTemplate
 	public List<Set> WeaponSets = new();
 	public List<Set> ArmorSets = new();
 
+	/// <summary>What to show for each condition. Empty when the object has no model.</summary>
+	public List<ModelState> States = new();
+	HashSet<string> ignored = new();
+
 	bool ownWeapons, ownArmor, ownModel;
+
+	public ModelState StateFor( IEnumerable<string> conditions ) => ModelState.Best( States, conditions.Where( x => !ignored.Contains( x ) ).ToHashSet() );
 
 	/// <summary>Reads object files in the order the original does: the default file first.</summary>
 	public static Dictionary<string, ObjectTemplate> ReadAll( IEnumerable<string> texts )
@@ -78,7 +84,7 @@ public sealed class ObjectTemplate
 		Side = Side, Model = Model, Geometry = Geometry,
 		VisionRange = VisionRange, MaxHealth = MaxHealth, Scale = Scale, BuildCost = BuildCost,
 		MajorRadius = MajorRadius, MinorRadius = MinorRadius, Height = Height,
-		HasTurret = HasTurret, TurretTurnRate = TurretTurnRate,
+		HasTurret = HasTurret, TurretTurnRate = TurretTurnRate, States = States, ignored = ignored,
 		KindOf = new( KindOf, KindOf.Comparer ),
 		Locomotors = new( Locomotors, Locomotors.Comparer ),
 		WeaponSets = new( WeaponSets ),
@@ -123,7 +129,11 @@ public sealed class ObjectTemplate
 						if ( field.Name.Equals( "MaxHealth", StringComparison.OrdinalIgnoreCase ) ) MaxHealth = field.Number;
 					break;
 				case "draw":
-					if ( !ownModel && FindModel( child ) is { } model ) (Model, ownModel) = (model, true);
+					if ( ownModel ) break;
+					var states = ModelState.ReadAll( child );
+					if ( ModelState.Best( states, new HashSet<string>() ) is not { Model: not "" } rest ) break;
+					(Model, States, ownModel) = (rest.Model, states, true);
+					ignored = child.Fields.Where( x => x.Name.Equals( "IgnoreConditionStates", StringComparison.OrdinalIgnoreCase ) ).SelectMany( x => x.Values ).Select( x => x.ToUpperInvariant() ).ToHashSet();
 					break;
 				case "behavior":
 					if ( child.Children.FirstOrDefault( x => x.Type.Equals( "Turret", StringComparison.OrdinalIgnoreCase ) ) is { } turret ) ReadTurret( turret );
@@ -155,15 +165,6 @@ public sealed class ObjectTemplate
 				values[field.Values.Length > 1 ? field.Text : valueField] = field.Values[^1];
 		}
 		return new Set( conditions, values );
-	}
-
-	/// <summary>The model for an undamaged unit doing nothing.</summary>
-	static string FindModel( IniFile.Block draw )
-	{
-		var state = draw.Children.FirstOrDefault( x => x.Type.Equals( "DefaultConditionState", StringComparison.OrdinalIgnoreCase ) )
-			?? draw.Children.FirstOrDefault( x => x.Type.Equals( "ConditionState", StringComparison.OrdinalIgnoreCase ) && x.Name.Equals( "NONE", StringComparison.OrdinalIgnoreCase ) );
-		var model = state?.Fields.FirstOrDefault( x => x.Name.Equals( "Model", StringComparison.OrdinalIgnoreCase ) ).Values?.FirstOrDefault();
-		return model is null || model.Equals( "NONE", StringComparison.OrdinalIgnoreCase ) ? null : model;
 	}
 
 	void ReadTurret( IniFile.Block turret )
