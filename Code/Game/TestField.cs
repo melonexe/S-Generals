@@ -68,6 +68,7 @@ public static class TestField
 		    MaxHealth = 300
 		  End
 		  Behavior = AIUpdate Tag_02
+		    AutoAcquireEnemiesWhenIdle = Yes
 		    Turret
 		      TurretTurnRate = 90
 		    End
@@ -88,6 +89,9 @@ public static class TestField
 		  VisionRange = 150
 		  Body = ActiveBody Tag_01
 		    MaxHealth = 100
+		  End
+		  Behavior = AIUpdate Tag_02
+		    AutoAcquireEnemiesWhenIdle = Yes
 		  End
 		  Locomotor = SET_NORMAL TestBoots
 		  Geometry = CYLINDER

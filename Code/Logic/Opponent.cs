@@ -70,6 +70,7 @@ public sealed class Opponent
 	public Opponent( Battle battle, AiRules rules, Unit commandCenter, int seed = 1 )
 	{
 		(this.battle, this.rules, team, home) = (battle, rules, commandCenter.Team, commandCenter.Position);
+		battle.Computers.Add( team );
 		side = rules.Sides[commandCenter.Template.Side];
 		random = new Random( seed );
 

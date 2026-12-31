@@ -1,3 +1,23 @@
+/*
+**	Copyright 2025 Electronic Arts Inc.
+**	Modified 2026: ported to C# for s&box from Drawable.cpp, InGameUI.cpp, Eva.cpp and SelectionXlat.cpp.
+**	This is a modified version and is not the original program.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+**	Additional terms under GPL section 7 apply: see NOTICE.md.
+*/
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -57,9 +77,8 @@ public sealed class BattleGame : Component
 	float nextMineNotice;
 	int nextPowerWarning;
 
-	Vector3 focus;
-	const float StartZoom = 450;
-	float zoom = StartZoom, behind;
+	BattleCamera viewpoint;
+	float behind;
 	Vector2? dragStart;
 
 	protected override void OnStart() => _ = Begin();
@@ -90,6 +109,7 @@ public sealed class BattleGame : Component
 		sounds = new BattleSounds( files, new GameObject( GameObject, true, "Ear" ).AddComponent<AudioListener>() );
 		radar = new Radar( files, battle, sounds, this );
 		bar = new CommandBar( files, battle, this, radar );
+		viewpoint = new BattleCamera( files.Rules, map );
 		battle.Added += AddView;
 		battle.Removed += unit =>
 		{
@@ -179,7 +199,7 @@ public sealed class BattleGame : Component
 			battle.Add( files.Objects["TestBuilding"], 0, new( 300, 620 ), 0.4f );
 			AddSquad( 1, new( 250, 500 ), 0, "TestTank", "TestSoldier" );
 			AddSquad( 2, new( 750, 500 ), MathF.PI, "TestTank", "TestSoldier" );
-			focus = GroundPoint( new( 300, 500 ) );
+			viewpoint.Begin( new( 300, 500 ) );
 			return;
 		}
 
@@ -194,7 +214,7 @@ public sealed class BattleGame : Component
 
 		AddBase( Player, StartOf( map, 1 ) );
 		opponent = new Opponent( battle, files.Ai, AddBase( Enemy, StartOf( map, 2 ) ), Random.Shared.Next() );
-		focus = GroundPoint( StartOf( map, 1 ) );
+		viewpoint.Begin( StartOf( map, 1 ) );
 	}
 
 	/// <summary>Each side starts with its command centre, and a dozer just below it as in the original.</summary>
@@ -380,7 +400,7 @@ public sealed class BattleGame : Component
 		var above = Camera.PointToScreenPixels( position + Vector3.Up * (unit.Template.Height + 10), out var isBehind );
 		if ( isBehind || !unit.Alive ) return null;
 		// Wider when closer, as wide as the original's at the height it starts at
-		var width = Math.Clamp( unit.Template.MajorRadius + unit.Template.MinorRadius, 20, 150 ) * 2 * StartZoom / zoom;
+		var width = Math.Clamp( unit.Template.MajorRadius + unit.Template.MinorRadius, 20, 150 ) * 2 / viewpoint.Zoom;
 		return new Rect( MathF.Floor( above.x - width * 0.45f ), MathF.Floor( above.y - 1.5f ), width, 3 );
 	}
 
@@ -420,19 +440,8 @@ public sealed class BattleGame : Component
 
 	void MoveCamera()
 	{
-		zoom = Math.Clamp( zoom - Input.MouseWheel.y * 40, 150, 1200 );
-
-		var pan = Input.AnalogMove;
-		focus += new Vector3( -pan.y, pan.x, 0 ) * zoom * Time.Delta;
-		var map = files.Map;
-		focus.x = Math.Clamp( focus.x, 0, (map.Width - 2 * map.Border) * MapFile.CellSize );
-		focus.y = Math.Clamp( focus.y, 0, (map.Height - 2 * map.Border) * MapFile.CellSize );
-		focus.z = map.GroundAt( focus.x, focus.y );
-
-		var look = Rotation.From( 50, 90, 0 );
-		Camera.WorldRotation = look;
-		Camera.WorldPosition = focus - look.Forward * zoom;
-		sounds.Listen( focus, Camera.WorldPosition );
+		viewpoint.Update( Camera, new Vector2( -Input.AnalogMove.y, Input.AnalogMove.x ), Input.MouseWheel.y, Time.Delta );
+		sounds.Listen( viewpoint.Focus, Camera.WorldPosition );
 	}
 
 	void TakeOrders()
@@ -493,7 +502,7 @@ public sealed class BattleGame : Component
 	{
 		if ( !isOrder || selected.Count == 0 )
 		{
-			focus = GroundPoint( place );
+			viewpoint.LookAt( place );
 			return;
 		}
 		Order( GroundPoint( place ), attackMoving );
@@ -545,7 +554,7 @@ public sealed class BattleGame : Component
 	public void SelectAndShow( Unit unit )
 	{
 		Select( [unit] );
-		focus = GroundPoint( unit.Position );
+		viewpoint.LookAt( new Vector2( unit.Position.X, unit.Position.Y ) );
 	}
 
 	/// <summary>Shows a line of text at the top left for a while.</summary>
@@ -665,14 +674,8 @@ public sealed class BattleGame : Component
 			return;
 		}
 
-		var side = (int)MathF.Ceiling( MathF.Sqrt( selected.Count ) );
-		var spacing = selected.Max( x => x.Radius ) * 2.2f;
-		foreach ( var (unit, i) in selected.Select( ( x, i ) => (x, i) ) )
-		{
-			var place = new Vector2( goal.x + (i % side - (side - 1) / 2f) * spacing, goal.y + (i / side - (side - 1) / 2f) * spacing );
-			if ( isAttack ) battle.AttackMove( unit, place );
-			else battle.Move( unit, place );
-		}
+		if ( isAttack ) battle.AttackMoveGroup( selected, new( goal.x, goal.y ) );
+		else battle.MoveGroup( selected, new( goal.x, goal.y ) );
 		Say( "VoiceMove" );
 	}
 
@@ -683,7 +686,7 @@ public sealed class BattleGame : Component
 	}
 
 	Unit UnitAt( Vector2 pixel ) => battle.Units.Where( x => x.Inside is null ).Select( x => (Unit: x, Distance: OnScreen( x ).Distance( pixel )) )
-		.Where( x => x.Distance < MathF.Max( 14, x.Unit.Radius * Screen.Height / zoom ) )
+		.Where( x => x.Distance < MathF.Max( 14, x.Unit.Radius * Screen.Width / Vector3.DistanceBetween( Camera.WorldPosition, GroundPoint( x.Unit.Position ) ) ) )
 		.OrderBy( x => x.Distance ).FirstOrDefault().Unit;
 
 	/// <summary>Where the mouse meets the ground, found by stepping along its ray.</summary>

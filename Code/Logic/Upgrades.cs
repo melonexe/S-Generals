@@ -128,9 +128,9 @@ public sealed partial class Battle
 	}
 
 	Unit.Gun[] GunsFor( Unit unit ) => new[] { "PRIMARY", "SECONDARY", "TERTIARY" }
-		.Select( ( x, i ) => (Weapon: weapons.GetValueOrDefault( unit.Template.WeaponIn( x, unit.HasBetterWeapons ) ?? "" ), Slot: "ABC"[i]) )
+		.Select( ( x, i ) => (Weapon: weapons.GetValueOrDefault( unit.Template.WeaponIn( x, unit.HasBetterWeapons ) ?? "" ), Slot: "ABC"[i], Name: x, Set: unit.Template.WeaponSetFor( unit.HasBetterWeapons )) )
 		.Where( x => x.Weapon is not null )
-		.Select( x => new Unit.Gun( x.Weapon, x.Slot ) ).ToArray();
+		.Select( x => new Unit.Gun( x.Weapon, x.Slot ) { Preferred = x.Set.PreferredAgainst.GetValueOrDefault( x.Name ) ?? [], OnlyByHand = x.Set.OnlyByHand.Contains( x.Name ) } ).ToArray();
 
 	/// <summary>1 when nothing makes the weapon better.</summary>
 	float BonusOf( WeaponTemplate weapon, IEnumerable<string> conditions, string field ) => 1 + Rules.Bonuses.Extra( conditions, field ) + weapon.Bonuses.Extra( conditions, field );

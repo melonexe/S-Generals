@@ -81,7 +81,7 @@ public sealed partial class Battle
 		Entered?.Invoke( unit, building );
 	}
 
-	/// <summary>Sends a soldier out, from the back of the building if there's room.</summary>
+	/// <summary>Sends a soldier out, who walks from the middle of the building to the first free spot.</summary>
 	public void Leave( Unit unit )
 	{
 		if ( unit.Inside is not { } building ) return;
@@ -90,11 +90,9 @@ public sealed partial class Battle
 		unit.Inside = null;
 		if ( building.Garrison.Count == 0 ) building.Team = building.TeamWhenEmpty;
 
-		var away = building.Radius + unit.Radius;
-		// So that they don't all come out in one spot
-		var first = building.Angle + MathF.PI + (unit.Id % 5 - 2) * 0.3f;
-		unit.Position = Enumerable.Range( 0, 12 ).Select( x => first + x * MathF.Tau / 12 )
-			.Select( x => building.Position + new Vector2( MathF.Cos( x ), MathF.Sin( x ) ) * away ).Where( Paths.IsOpen ).FirstOrDefault( building.Position );
+		(unit.Position, unit.Angle) = (building.Position, building.Angle);
+		var others = Units.Where( x => x.Alive && x != unit && x.Locomotor is not null && x.Inside is null ).Select( x => (Position: x.Path.LastOrDefault( x.Position ), x.Radius) ).ToList();
+		unit.Path = [FreeSpot( unit, building.Position, others )];
 		Left?.Invoke( unit, building );
 	}
 

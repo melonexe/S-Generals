@@ -126,6 +126,12 @@ public sealed class GameRules
 	public float SellShare = 0.5f, LowPowerPenalty = 1, LowPowerSlowest = 0.5f, LowPowerFastest = 0.8f;
 	/// <summary>What makes every weapon better.</summary>
 	public readonly WeaponBonuses Bonuses = new();
+	/// <summary>Where the camera hangs: its slope in degrees, and how far it can go up and down.</summary>
+	public float CameraPitch = 37.5f, CameraHeight = 232, MaxCameraHeight = 310, MinCameraHeight = 120, CameraAdjustSpeed = 0.3f, ScrollCutoff = 50, ScrollAcross = 1.6f, ScrollAlong = 2;
+	/// <summary>How much further than their sight units look for someone to attack.</summary>
+	public float ComputerSight = 1.333f, PlayerSight = 2.2f;
+	/// <summary>A click this close to the middle of a group gathers it, as a share of the group's size.</summary>
+	public float GatherArea = 0.5f;
 	public float EdgeDistance = 30, SupplyBorder = 20, HeightVariation = 10, MineDistance = 40;
 
 	/// <summary>Reads the files in order, so a later one wins.</summary>
@@ -145,6 +151,17 @@ public sealed class GameRules
 				case "mindistfromedgeofmapforbuild": rules.EdgeDistance = field.Number; break;
 				case "weaponbonus": rules.Bonuses.Read( field ); break;
 				case "standardminefielddistance": rules.MineDistance = field.Number; break;
+				case "camerapitch": rules.CameraPitch = field.Number; break;
+				case "cameraheight": rules.CameraHeight = field.Number; break;
+				case "maxcameraheight": rules.MaxCameraHeight = field.Number; break;
+				case "mincameraheight": rules.MinCameraHeight = field.Number; break;
+				case "cameraadjustspeed": rules.CameraAdjustSpeed = field.Number; break;
+				case "scrollamountcutoff": rules.ScrollCutoff = field.Number; break;
+				case "horizontalscrollspeedfactor": rules.ScrollAcross = field.Number; break;
+				case "verticalscrollspeedfactor": rules.ScrollAlong = field.Number; break;
+				case "groupmoveclicktogatherareafactor": rules.GatherArea = field.Number; break;
+				case "guardoutermodifierhuman": rules.PlayerSight = field.Number; break;
+				case "guardoutermodifierai": rules.ComputerSight = field.Number; break;
 				case "supplybuildborder": rules.SupplyBorder = field.Number; break;
 				case "allowedheightvariationforbuilding": rules.HeightVariation = field.Number; break;
 			}

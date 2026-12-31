@@ -29,7 +29,13 @@ namespace SGenerals.Data;
 // shortcut: only the fields the first playable slice needs, and no Add/Remove/ReplaceModule, which only map files use
 public sealed class ObjectTemplate
 {
-	public sealed record Set( string[] Conditions, Dictionary<string, string> Values );
+	public sealed record Set( string[] Conditions, Dictionary<string, string> Values )
+	{
+		/// <summary>By slot, the kinds of target a weapon is always chosen against.</summary>
+		public readonly Dictionary<string, string[]> PreferredAgainst = new( StringComparer.OrdinalIgnoreCase );
+		/// <summary>Slots only used when someone picks them.</summary>
+		public readonly HashSet<string> OnlyByHand = new( StringComparer.OrdinalIgnoreCase );
+	}
 
 	public string Name, Side = "", Model = "", Geometry = "SPHERE";
 	public HashSet<string> KindOf = new( StringComparer.OrdinalIgnoreCase );
@@ -75,6 +81,10 @@ public sealed class ObjectTemplate
 	/// <summary>Null when it can't form one.</summary>
 	public Horde Horde;
 
+	/// <summary>How often it looks for someone to shoot, and whether ordinary buildings count.</summary>
+	public int LookFrames = 2 * IniFile.FramesPerSecond;
+	public bool AttacksBuildings, IgnoresEnemies = true;
+
 	bool ownWeapons, ownArmor, ownModel, ownDeaths, ownPrerequisites;
 
 	public ModelState StateFor( IEnumerable<string> conditions ) => ModelState.Best( States, conditions.Where( x => !ignored.Contains( x ) ).ToHashSet() );
@@ -101,8 +111,8 @@ public sealed class ObjectTemplate
 	}
 
 	/// <summary>An upgrade can switch a unit to other weapons.</summary>
-	public string WeaponIn( string slot, bool isUpgraded = false )
-		=> ((isUpgraded ? WeaponSets.FirstOrDefault( x => x.Conditions is ["PLAYER_UPGRADE"] ) : null) ?? Plain( WeaponSets ))?.Values.GetValueOrDefault( slot );
+	public Set WeaponSetFor( bool isUpgraded ) => (isUpgraded ? WeaponSets.FirstOrDefault( x => x.Conditions is ["PLAYER_UPGRADE"] ) : null) ?? Plain( WeaponSets );
+	public string WeaponIn( string slot, bool isUpgraded = false ) => WeaponSetFor( isUpgraded )?.Values.GetValueOrDefault( slot );
 	public string Armor => Plain( ArmorSets )?.Values.GetValueOrDefault( "Armor" );
 
 	public string UpgradedArmor => ArmorSets.FirstOrDefault( x => x.Conditions is ["PLAYER_UPGRADE"] )?.Values.GetValueOrDefault( "Armor" );
@@ -123,7 +133,8 @@ public sealed class ObjectTemplate
 		WeaponSets = new( WeaponSets ),
 		ArmorSets = new( ArmorSets ),
 		Sounds = new( Sounds, Sounds.Comparer ),
-		Deaths = new( Deaths ), Upgrades = new( Upgrades ), Horde = Horde, GarrisonMax = GarrisonMax, EnterSound = EnterSound, ExitSound = ExitSound, Minefield = Minefield, MineSight = MineSight, NeutronRadius = NeutronRadius
+		Deaths = new( Deaths ), Upgrades = new( Upgrades ), Horde = Horde, GarrisonMax = GarrisonMax, EnterSound = EnterSound, ExitSound = ExitSound, Minefield = Minefield, MineSight = MineSight, NeutronRadius = NeutronRadius,
+		LookFrames = LookFrames, AttacksBuildings = AttacksBuildings, IgnoresEnemies = IgnoresEnemies
 	};
 
 	void Read( IniFile.Block block )
@@ -195,6 +206,7 @@ public sealed class ObjectTemplate
 					break;
 				case "behavior":
 					Economy.Read( child );
+					ReadLooking( child );
 					if ( UpgradeEffect.Read( child ) is { } effect ) Upgrades.Add( effect );
 					if ( child.Name == "HordeUpdate" ) Horde = Horde.Read( child );
 					if ( child.Name == "GarrisonContain" ) ReadGarrison( child );
@@ -225,6 +237,17 @@ public sealed class ObjectTemplate
 		}
 	}
 
+	void ReadLooking( IniFile.Block block )
+	{
+		foreach ( var field in block.Fields )
+		{
+			if ( field.Name.Equals( "MoodAttackCheckRate", StringComparison.OrdinalIgnoreCase ) ) LookFrames = field.Frames;
+			if ( !field.Name.Equals( "AutoAcquireEnemiesWhenIdle", StringComparison.OrdinalIgnoreCase ) ) continue;
+			IgnoresEnemies = !field.Values.Contains( "Yes", StringComparer.OrdinalIgnoreCase );
+			AttacksBuildings = field.Values.Contains( "ATTACK_BUILDINGS", StringComparer.OrdinalIgnoreCase );
+		}
+	}
+
 	static Set ReadSet( IniFile.Block block, string valueField )
 	{
 		var conditions = Array.Empty<string>();
@@ -236,7 +259,13 @@ public sealed class ObjectTemplate
 			else if ( field.Name.Equals( valueField, StringComparison.OrdinalIgnoreCase ) )
 				values[field.Values.Length > 1 ? field.Text : valueField] = field.Values[^1];
 		}
-		return new Set( conditions, values );
+		var set = new Set( conditions, values );
+		foreach ( var field in block.Fields.Where( x => x.Values.Length > 1 ) )
+		{
+			if ( field.Name.Equals( "PreferredAgainst", StringComparison.OrdinalIgnoreCase ) ) set.PreferredAgainst[field.Text] = field.Values[1..];
+			if ( field.Name.Equals( "AutoChooseSources", StringComparison.OrdinalIgnoreCase ) && field.Values.Contains( "NONE", StringComparer.OrdinalIgnoreCase ) ) set.OnlyByHand.Add( field.Text );
+		}
+		return set;
 	}
 
 	/// <summary>Sees as far as the object does unless it says otherwise.</summary>

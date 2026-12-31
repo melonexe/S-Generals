@@ -1,3 +1,23 @@
+/*
+**	Copyright 2025 Electronic Arts Inc.
+**	Modified 2026: ported to C# for s&box from AIPathfind.cpp.
+**	This is a modified version and is not the original program.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+**	Additional terms under GPL section 7 apply: see NOTICE.md.
+*/
+
 using System;
 using System.Collections.Generic;
 using SGenerals.Data;
@@ -59,6 +79,28 @@ public sealed class PathFinder
 	/// <summary>True on ground nothing can stand on, whatever has been built.</summary>
 	public bool IsCliff( Vector2 position ) => Cell( position ) is not (>= 0 and var cell) || cliffs[cell];
 	public bool IsOpen( Vector2 position ) => Cell( position ) is >= 0 and var cell && blocked[cell] == 0;
+
+	/// <summary>The point itself if it will do, or else the first cell that does, going round it in a widening square.</summary>
+	public Vector2? Nearest( Vector2 position, Func<Vector2, bool> fits = null )
+	{
+		bool Fits( Vector2 at ) => IsOpen( at ) && fits?.Invoke( at ) != false;
+		if ( Fits( position ) ) return position;
+
+		int x = (int)MathF.Floor( position.X / MapFile.CellSize ), y = (int)MathF.Floor( position.Y / MapFile.CellSize );
+		for ( int side = 1, left = 400; left > 0; side++ )
+		{
+			// Right and up on odd sides, left and down on even ones
+			var way = side % 2 == 1 ? 1 : -1;
+			for ( var i = 0; i < side * 2; i++, left-- )
+			{
+				if ( i < side ) x += way;
+				else y += way;
+				var at = new Vector2( x + 0.5f, y + 0.5f ) * MapFile.CellSize;
+				if ( Fits( at ) ) return at;
+			}
+		}
+		return null;
+	}
 
 	/// <summary>Points to go through, ending as near the goal as the unit can get. Empty if it can't move.</summary>
 	public List<Vector2> Find( Vector2 start, Vector2 goal )

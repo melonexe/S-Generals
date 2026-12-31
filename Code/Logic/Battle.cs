@@ -1,6 +1,6 @@
 /*
 **	Copyright 2025 Electronic Arts Inc.
-**	Modified 2026: ported to C# for s&box from Locomotor.cpp and Weapon.cpp.
+**	Modified 2026: ported to C# for s&box from Locomotor.cpp, Weapon.cpp, WeaponSet.cpp, AIUpdate.cpp, AI.cpp, AIGroup.cpp and PartitionManager.cpp.
 **	This is a modified version and is not the original program.
 **
 **	This program is free software: you can redistribute it and/or modify
@@ -37,6 +37,9 @@ public sealed partial class Unit
 		public readonly char Slot = slot;
 		public int Ammo = template.ClipSize, ReadyFrame, LastShotFrame = -1;
 		public bool Reloading;
+		/// <summary>The kinds of target it's always chosen against.</summary>
+		public string[] Preferred = [];
+		public bool OnlyByHand;
 	}
 
 	public int Id, Team;
@@ -53,7 +56,7 @@ public sealed partial class Unit
 
 	/// <summary>True when ordered to attack, so it follows the target instead of only shooting when it can.</summary>
 	public bool Chase;
-	public int NextPathFrame;
+	public int NextPathFrame, NextLookFrame;
 	/// <summary>Where the unit is headed while it stops to fight whatever it meets on the way.</summary>
 	public Vector2? Advance;
 
@@ -117,6 +120,9 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	readonly Random random = new( seed );
 	int nextId = 1;
 
+	/// <summary>Teams played by the computer, whose units look further and attack any building.</summary>
+	public readonly HashSet<int> Computers = new();
+
 	public Unit Add( ObjectTemplate template, int team, Vector2 position, float angle = 0 ) => Create( template, team, position, angle, 100 );
 
 	Unit Create( ObjectTemplate template, int team, Vector2 position, float angle, float construction )
@@ -131,6 +137,8 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			Locomotor = locomotors.GetValueOrDefault( locomotor ),
 			Armor = armors.GetValueOrDefault( template.Armor ?? "" )
 		};
+		// So that units made together don't all look around at once
+		unit.NextLookFrame = Frame + random.Next( template.LookFrames / 2 + 1 );
 		unit.Guns = GunsFor( unit );
 		ApplyUpgrades( unit );
 		Units.Add( unit );
@@ -218,14 +226,20 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		if ( unit.Target is { Alive: false } or { Inside: not null } )
 		{
 			// Something shot at on the way is no reason to stop
-			if ( unit.Chase ) Stop( unit );
-			else unit.Target = null;
+			if ( unit.Chase && unit.Advance is null ) Stop( unit );
+			else
+			{
+				if ( unit.Chase ) unit.Path.Clear();
+				(unit.Target, unit.Chase) = (null, false);
+			}
 		}
 
-		if ( unit.Target is null || !unit.Chase )
+		if ( unit.Target is null && Frame >= unit.NextLookFrame && (!unit.Template.IgnoresEnemies || unit.Advance is not null) )
 		{
-			// Units look for something to shoot four times a second, not all on the same frame
-			if ( (Frame + unit.Id) % 8 == 0 ) unit.Target = FindTarget( unit );
+			unit.NextLookFrame = Frame + unit.Template.LookFrames;
+			unit.Target = FindTarget( unit );
+			// A computer player's units go after what they see, unless they are on their way somewhere
+			unit.Chase = unit.Target is not null && Computers.Contains( unit.Team ) && unit.Locomotor is not null && unit.Inside is null && (unit.Path.Count == 0 || unit.Advance is not null);
 		}
 
 		if ( unit.Target is not { } target || BestGun( unit, target ) is not { } gun )
@@ -249,8 +263,11 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 
 		if ( !inRange )
 		{
-			if ( unit.Inside is not null ) (unit.Target, unit.Chase) = (null, false);
-			if ( !unit.Chase || unit.Locomotor is null ) return;
+			if ( !unit.Chase || unit.Inside is not null || unit.Locomotor is null )
+			{
+				(unit.Target, unit.Chase) = (null, false);
+				return;
+			}
 			if ( Frame < unit.NextPathFrame ) return;
 			Go( unit, target.Position );
 			unit.NextPathFrame = Frame + IniFile.FramesPerSecond;
@@ -385,24 +402,70 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	Unit FindTarget( Unit unit )
 	{
 		if ( unit.Team == 0 ) return null;
-		var sight = unit.Template.VisionRange + (unit.Inside?.Radius ?? 0);
-		return Units.Where( x => x.Alive && x.Inside is null && x.Team != 0 && x.Team != unit.Team )
+		var isComputer = Computers.Contains( unit.Team );
+		var sight = unit.Inside is { } shelter ? unit.Guns.Select( x => RangeOf( unit, x.Template ) ).DefaultIfEmpty().Max() + shelter.Radius
+			: unit.Template.VisionRange * (isComputer ? Rules.ComputerSight : Rules.PlayerSight);
+		var mustReach = !isComputer || unit.Locomotor is null || unit.Inside is not null;
+		return Units.Where( x => x.Alive && x.Inside is null && x.Team != 0 && x.Team != unit.Team && (!x.IsStructure || isComputer || unit.Template.AttacksBuildings || x.Garrison.Count > 0 || x.Template.KindOf.Contains( "FS_BASE_DEFENSE" )) )
 			.Select( x => (Unit: x, Distance: GapFrom( unit, x )) )
-			.Where( x => x.Distance <= sight && BestGun( unit, x.Unit ) is { } gun && x.Distance <= RangeOf( unit, gun.Template ) - RangeMargin )
+			.Where( x => x.Distance <= sight && BestGun( unit, x.Unit ) is { } gun && (!mustReach || x.Distance <= RangeOf( unit, gun.Template ) - RangeMargin) )
 			.OrderBy( x => x.Distance ).FirstOrDefault().Unit;
 	}
 
-	static Unit.Gun BestGun( Unit unit, Unit target )
+	/// <summary>The gun that would hurt the target most, out of those ready to shoot if any are.</summary>
+	Unit.Gun BestGun( Unit unit, Unit target )
 	{
 		Unit.Gun best = null;
-		var most = 0f;
+		var most = (IsReady: false, Damage: 0f);
 		foreach ( var gun in unit.Guns )
 		{
-			if ( !gun.Template.AntiGround ) continue;
+			if ( !gun.Template.AntiGround || gun.OnlyByHand ) continue;
 			var damage = target.Armor?.Adjust( gun.Template.DamageType, gun.Template.PrimaryDamage ) ?? gun.Template.PrimaryDamage;
-			if ( damage > most ) (best, most) = (gun, damage);
+			if ( damage <= 0 ) continue;
+			var isPreferred = gun.Preferred.Any( target.Template.KindOf.Contains );
+			var worth = (isPreferred || Frame >= gun.ReadyFrame, isPreferred ? float.MaxValue : damage);
+			if ( worth.CompareTo( most ) > 0 ) (best, most) = (gun, worth);
 		}
 		return best;
+	}
+
+	/// <summary>
+	/// Sends units somewhere together: the nearest goes to the point itself, and the others keep their places around it.
+	/// A click in the middle of the group gathers it instead.
+	/// </summary>
+	// shortcut: the original also lines three or more of a kind up in columns behind each other, add that with paths for groups
+	public void MoveGroup( IEnumerable<Unit> units, Vector2 goal )
+	{
+		var group = units.Where( x => x.Locomotor is not null && x.Inside is null ).OrderBy( x => Vector2.DistanceSquared( x.Position, goal ) ).ToArray();
+		if ( group.Length == 0 ) return;
+
+		var low = group.Select( x => x.Position ).Aggregate( Vector2.Min );
+		var high = group.Select( x => x.Position ).Aggregate( Vector2.Max );
+		var fromMiddle = Vector2.Abs( goal - (low + high) / 2 );
+		var gathers = fromMiddle.X <= (high.X - low.X) / 2 * Rules.GatherArea && fromMiddle.Y <= (high.Y - low.Y) / 2 * Rules.GatherArea;
+
+		var center = group[0].Position;
+		var taken = new List<(Vector2 Position, float Radius)>();
+		foreach ( var unit in group )
+		{
+			var offset = gathers ? Vector2.Zero : unit.Position - center;
+			if ( offset.Length() > 6 * unit.Radius ) offset = Vector2.Normalize( offset ) * 6 * unit.Radius;
+			Move( unit, FreeSpot( unit, goal + offset, taken ) );
+		}
+	}
+
+	/// <summary>Sends every unit to one point, each to a free spot by it.</summary>
+	public void AttackMoveGroup( IEnumerable<Unit> units, Vector2 goal )
+	{
+		var taken = new List<(Vector2 Position, float Radius)>();
+		foreach ( var unit in units.Where( x => x.Locomotor is not null && x.Inside is null ) ) AttackMove( unit, FreeSpot( unit, goal, taken ) );
+	}
+
+	Vector2 FreeSpot( Unit unit, Vector2 near, List<(Vector2 Position, float Radius)> taken )
+	{
+		var spot = Paths.Nearest( near, at => taken.All( x => Vector2.Distance( x.Position, at ) >= x.Radius + unit.Radius ) ) ?? near;
+		taken.Add( (spot, unit.Radius) );
+		return spot;
 	}
 
 	/// <summary>Turns toward the next point on the path, slowing down the more it has to turn.</summary>

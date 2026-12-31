@@ -56,6 +56,8 @@ public sealed partial class Unit
 	/// <summary>What a dozer is building or repairing, and whether it has got there.</summary>
 	public Unit Work;
 	public bool IsWorking;
+	/// <summary>Where a dozer stands to do it, and goes back to when it's done.</summary>
+	public Vector2 WorkPlace;
 
 	/// <summary>What a building is training, in order.</summary>
 	public readonly List<Job> Queue = new();
@@ -103,7 +105,7 @@ public sealed partial class Unit
 public sealed partial class Battle
 {
 	const int FramesBeforeSelling = 45, FramesToSell = 90;
-	const float DozerStepsBack = 50, DockReach = 2, WorkReach = 40;
+	const float DockReach = 2, WorkReach = 70, WorkSlop = 15;
 
 	public GameRules Rules { get; init; } = new();
 	public Dictionary<string, ObjectTemplate> Objects { get; init; } = new();
@@ -197,7 +199,8 @@ public sealed partial class Battle
 		if ( !dozer.IsDozer || CanMake( dozer, what ) != MakeAnswer.Ok ) return PlaceAnswer.NoWay;
 		if ( CanPlace( what, position, angle, dozer.Team ) is not PlaceAnswer.Ok and var problem ) return problem;
 
-		var reach = new Vector2( what.MajorRadius, what.MinorRadius ).Length() + WorkReach;
+		// The place isn't blocked until the building is there, so a way ends at its middle
+		var reach = MathF.Max( WorkReach, dozer.Radius + WorkSlop );
 		var way = Paths.Find( dozer.Position, position );
 		if ( Vector2.Distance( way.LastOrDefault( dozer.Position ), position ) > reach ) return PlaceAnswer.NoWay;
 
@@ -222,7 +225,9 @@ public sealed partial class Battle
 		Stop( dozer );
 		dozer.Work = building;
 		var offset = dozer.Position - building.Position;
-		Go( dozer, building.Position + (offset.LengthSquared() > 0.01f ? Vector2.Normalize( offset ) : Vector2.UnitX) * building.Template.MajorRadius / 2 );
+		var near = building.Position + (offset.LengthSquared() > 0.01f ? Vector2.Normalize( offset ) : Vector2.UnitX) * building.Template.MajorRadius / 2;
+		dozer.WorkPlace = Paths.Nearest( near ) ?? near;
+		Go( dozer, dozer.WorkPlace );
 		return true;
 	}
 
@@ -236,7 +241,7 @@ public sealed partial class Battle
 			return;
 		}
 		if ( dozer.Path.Count > 0 ) return;
-		if ( !dozer.IsWorking && building.DistanceTo( dozer.Position ) > WorkReach )
+		if ( !dozer.IsWorking && Vector2.Distance( dozer.WorkPlace, dozer.Position ) - dozer.Radius > MathF.Max( WorkReach, dozer.Radius + WorkSlop ) )
 		{
 			dozer.Work = null;
 			return;
@@ -257,8 +262,7 @@ public sealed partial class Battle
 
 		building.Construction = 100;
 		(dozer.Work, dozer.IsWorking) = (null, false);
-		var away = dozer.Position - building.Position;
-		if ( away.LengthSquared() > 0.01f ) Go( dozer, dozer.Position + Vector2.Normalize( away ) * DozerStepsBack );
+		Go( dozer, dozer.WorkPlace );
 		Built?.Invoke( building, dozer );
 		if ( building.Template.Economy is { FreeUnit: { } free, CreatePoint: not null } && Objects.TryGetValue( free, out var unit ) ) Release( building, unit );
 	}

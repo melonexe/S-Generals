@@ -13,6 +13,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Selecting units and giving orders with the mouse | Written; the mouse buttons themselves are not tested yet |
 | Showing the original's textures, models and maps in s&box | Works in the s&box editor on Alpine Assault; other maps not tried there |
 | Steam ownership check | Lets an owner in; not tried on an account without the game |
+| Camera | The original's slope, height, angle of view, zoom and scrolling speed, with its values read from the installed game. Seen in s&box |
 | Unit animation and turning turrets | Works in s&box for the Crusader, Battlemaster, Ranger and Red Guard; other units not tried there |
 | Muzzle flashes | Hidden between shots; the moment of the flash has not been looked at on screen yet |
 | Weapon, explosion, engine, voice and death sounds | Play in s&box for the same four units; the levels haven't been compared with the original by ear |
@@ -26,10 +27,39 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Radar | China's, bought at the command centre, works in s&box: the map, units, what the camera sees, looking around by clicking it and the warning when you're attacked. Losing it with its building or without enough power is tested outside s&box. The warning sounds haven't been checked by ear |
 | Upgrades | China's Chain Guns, Black Napalm, Uranium Shells, Nuclear Tanks and Nationalism, tested outside s&box with the original's data; Chain Guns also researched in s&box. The opponent buys them when it has money to spare |
 | Hordes and Gattling guns that speed up | Tested outside s&box; the marker under units in a horde isn't shown yet |
-| Computer opponent | Tested outside s&box, where it beats a player who does nothing in about 4 minutes, and seen attacking in s&box. It uses the original's base plan and build delays, but what it builds next and which units it sends are chosen by this project, because the original's skirmish scripts can't run yet |
+| Computer opponent | Tested outside s&box, where it beats a player who does nothing in about 4 minutes, and seen attacking in s&box. It uses the original's base plan and build delays, but its decisions are this project's own for now, as listed below |
 | Terrain | Shown in s&box, with one kind of ground fading into the next as the map says; some cliffs look stretched |
 | Team colours | Work in s&box, in the original's blue for you and red for the opponent |
 | Winning and losing | Works in s&box, by the original's rule for skirmishes |
+
+## Guesses and approximations
+
+The rule for this project is to port behaviour from EA's source and read values from your installed copy. These parts don't do that yet. Each stays here until it's replaced.
+
+**Invented here, although the original has its own answer**
+
+- The computer opponent: which building comes after the base plan's first ones, what its attacks are made of, when it buys upgrades, where it gathers and whom it attacks. The original decides these with `SkirmishScripts.scb`, which is in the installed game, run by `ScriptEngine.cpp`, `AIPlayer.cpp` and `AISkirmishPlayer.cpp`. China's part alone has 316 scripts and 116 attack teams. This is next to be replaced
+- Finding a way: a plain search over map cells that ignores how wide a unit is. Units that overlap push each other apart. The original's `AIPathfind.cpp` reserves cells for each unit instead
+- Every ground unit moves by the rules for legs. `Locomotor.cpp` has others for wheels and treads
+- The look of tracers, rally lines and the selection box, and a limit of one mine message every 10 seconds
+
+**Simplified from the source**
+
+- Three or more units of a kind move in columns in the original; here they keep their places around the nearest one
+- Supply trucks load beside a building instead of driving to the points inside its model
+- Soldiers in a building shoot from its edge instead of from the points in its model
+- Units don't hit back at an attacker out of their own reach, and don't check whether something blocks their view
+- Nothing flattens the ground under a building or keeps factory exits clear
+- Mines ignore water, and idle dozers look for them twice a second
+- Bodies vanish after 5 seconds instead of sinking into the ground
+- Animations change at once, without the original's in-between ones, and ones that should play forwards and back start over instead
+- Buildings without power are drawn at half brightness; the original subtracts a fixed amount
+- Some cliffs are stretched, and sounds have no attack or decay
+- The 3D view fills the whole screen behind the command bar; the original fits it into the top 80%. The view can't be turned, or scrolled with the screen's edge or by dragging the right button
+
+**Not in EA's source release**
+
+- The lettering, which the original takes from Windows
 
 ## What's missing
 
@@ -42,7 +72,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 - The radar dish on the command centre, and other parts of a building or unit that the original draws as a second model
 - Water, bridges, roads, the radiation and fire some weapons leave behind, and particle effects
 - In the interface: what the options, chat, beacon and general's buttons open, the original's mouse pointers, and the frames for the other sides. Command buttons for things that aren't made yet are grey and say so
-- The original's exact lettering: it uses Windows' Arial and Times New Roman, so the text here relies on those being installed
+- The original's exact lettering, if Windows' Arial and Times New Roman aren't installed
 - Music, looping sounds and most of what the announcer says
 - Campaigns, Generals Challenge, saving and multiplayer
 
