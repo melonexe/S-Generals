@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using SGenerals.Data;
+
+namespace SGenerals.Logic;
+
+// Inside the namespace, or s&box's own Vector2 would be used instead
+using System.Numerics;
+
+/// <summary>Finds ways around cliffs and buildings, one map cell at a time.</summary>
+// shortcut: ignores water, bridges and how wide a unit is, add them when units need to use them
+public sealed class PathFinder
+{
+	readonly int width, height;
+	readonly byte[] blocked;
+	readonly float[] cost;
+	readonly int[] from, visit;
+	int search;
+
+	public PathFinder( MapFile map )
+	{
+		width = map.Width - 1 - 2 * map.Border;
+		height = map.Height - 1 - 2 * map.Border;
+		if ( width <= 0 || height <= 0 ) throw new ArgumentException( "The map has no playable area" );
+
+		blocked = new byte[width * height];
+		cost = new float[blocked.Length];
+		from = new int[blocked.Length];
+		visit = new int[blocked.Length];
+		for ( var i = 0; i < blocked.Length; i++ )
+			blocked[i] = (byte)(map.Cliffs[(i / width + map.Border) * map.Width + i % width + map.Border] ? 1 : 0);
+	}
+
+	public void Block( Unit building ) => Mark( building, 1 );
+	public void Unblock( Unit building ) => Mark( building, -1 );
+
+	void Mark( Unit building, int change )
+	{
+		var facing = building.Facing;
+		for ( var i = 0; i < blocked.Length; i++ )
+		{
+			var offset = Center( i ) - building.Position;
+			if ( offset.Length() > building.Radius ) continue;
+			if ( building.Template.Geometry == "BOX" )
+			{
+				var along = MathF.Abs( Vector2.Dot( offset, facing ) );
+				var across = MathF.Abs( offset.X * facing.Y - offset.Y * facing.X );
+				if ( along > building.Template.MajorRadius || across > building.Template.MinorRadius ) continue;
+			}
+			blocked[i] = (byte)(blocked[i] + change);
+		}
+	}
+	public bool IsOpen( Vector2 position ) => Cell( position ) is >= 0 and var cell && blocked[cell] == 0;
+
+	/// <summary>Points to go through, ending as near the goal as the unit can get. Empty if it can't move.</summary>
+	public List<Vector2> Find( Vector2 start, Vector2 goal )
+	{
+		goal = Vector2.Clamp( goal, Vector2.Zero, new Vector2( width, height ) * MapFile.CellSize - Vector2.One );
+		int first = Cell( start ), last = Cell( goal );
+		if ( first < 0 ) return new();
+
+		search++;
+		var open = new PriorityQueue<int, float>();
+		open.Enqueue( first, 0 );
+		(cost[first], from[first], visit[first]) = (0, -1, search);
+		int best = first;
+		var nearest = Distance( first, last );
+
+		while ( open.TryDequeue( out var cell, out var priority ) )
+		{
+			if ( priority > cost[cell] + Distance( cell, last ) + 0.01f ) continue;
+			if ( Distance( cell, last ) < nearest ) (best, nearest) = (cell, Distance( cell, last ));
+			if ( cell == last ) break;
+
+			int x = cell % width, y = cell / width;
+			for ( var dy = -1; dy <= 1; dy++ )
+			{
+				for ( var dx = -1; dx <= 1; dx++ )
+				{
+					if ( (dx == 0 && dy == 0) || !IsOpen( x + dx, y + dy ) ) continue;
+					// Don't cut across a blocked corner
+					if ( dx != 0 && dy != 0 && (!IsOpen( x + dx, y ) || !IsOpen( x, y + dy )) ) continue;
+
+					var next = cell + dy * width + dx;
+					var total = cost[cell] + (dx != 0 && dy != 0 ? 1.41421f : 1);
+					if ( visit[next] == search && cost[next] <= total ) continue;
+					(cost[next], from[next], visit[next]) = (total, cell, search);
+					open.Enqueue( next, total + Distance( next, last ) );
+				}
+			}
+		}
+
+		var points = new List<Vector2>();
+		for ( var cell = best; cell != -1; cell = from[cell] ) points.Add( Center( cell ) );
+		points.Reverse();
+		points[0] = start;
+		if ( best == last ) points[^1] = goal;
+		return Straighten( points );
+	}
+
+	/// <summary>Drops the points a unit can skip by going straight to a later one.</summary>
+	List<Vector2> Straighten( List<Vector2> points )
+	{
+		var result = new List<Vector2>();
+		var at = 0;
+		while ( at < points.Count - 1 )
+		{
+			var next = at + 1;
+			while ( next + 1 < points.Count && IsClear( points[at], points[next + 1] ) ) next++;
+			result.Add( points[next] );
+			at = next;
+		}
+		return result;
+	}
+
+	bool IsClear( Vector2 a, Vector2 b )
+	{
+		// Checks a strip half a cell to each side, so the unit's sides stay off the cliff too
+		var steps = (int)(Vector2.Distance( a, b ) / (MapFile.CellSize / 4)) + 1;
+		var side = b == a ? Vector2.Zero : Vector2.Normalize( new Vector2( a.Y - b.Y, b.X - a.X ) ) * (MapFile.CellSize / 2);
+		for ( var i = 1; i <= steps; i++ )
+		{
+			var point = Vector2.Lerp( a, b, i / (float)steps );
+			if ( !IsOpen( point ) || !IsOpen( point + side ) || !IsOpen( point - side ) ) return false;
+		}
+		return true;
+	}
+
+	bool IsOpen( int x, int y ) => x >= 0 && y >= 0 && x < width && y < height && blocked[y * width + x] == 0;
+	Vector2 Center( int cell ) => new Vector2( cell % width + 0.5f, cell / width + 0.5f ) * MapFile.CellSize;
+
+	int Cell( Vector2 position )
+	{
+		int x = (int)MathF.Floor( position.X / MapFile.CellSize ), y = (int)MathF.Floor( position.Y / MapFile.CellSize );
+		return x >= 0 && y >= 0 && x < width && y < height ? y * width + x : -1;
+	}
+
+	float Distance( int a, int b )
+	{
+		int dx = Math.Abs( a % width - b % width ), dy = Math.Abs( a / width - b / width );
+		return MathF.Max( dx, dy ) + 0.41421f * MathF.Min( dx, dy );
+	}
+}

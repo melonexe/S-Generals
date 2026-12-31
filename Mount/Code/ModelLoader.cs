@@ -77,6 +77,13 @@ sealed class ArchiveModel( string path ) : ResourceLoader<GeneralsZeroHourMount>
 
 		material = Material.Create( $"{Path}_{materials.Count}", "shaders/complex.shader" );
 		material.Set( "g_tColor", Host.FindTexture( texture ) ?? Texture.White );
+
+		// The original has none of these. Anything left unset shows as a checked error texture
+		material.Set( "g_tNormal", Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 255 } ).Finish() );
+		material.Set( "g_tRoughness", Texture.White );
+		material.Set( "g_tMetalness", Texture.Black );
+		material.Set( "g_tAmbientOcclusion", Texture.White );
+
 		if ( shader.AlphaTest ) material.SetFeature( "F_ALPHA_TEST", 1 );
 		if ( shader.Translucent ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		if ( shader.Additive ) material.SetFeature( "F_ADDITIVE_BLEND", 1 );

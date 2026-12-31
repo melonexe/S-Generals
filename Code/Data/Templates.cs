@@ -20,6 +20,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SGenerals.Data;
 
@@ -34,6 +35,9 @@ public sealed class WeaponTemplate
 	public string DamageType = "EXPLOSION", ProjectileObject, FireSound, FireFX;
 	public int ClipSize, ClipReloadFrames, MinShotDelay, MaxShotDelay, PreAttackDelay;
 	public bool AntiGround = true, AntiAirborneVehicle, AntiAirborneInfantry;
+
+	/// <summary>Who the blast hurts. The unit aimed at is always hurt.</summary>
+	public bool HurtsAllies = true, HurtsEnemies = true, HurtsNeutrals = true;
 
 	public WeaponTemplate( IniFile.Block block )
 	{
@@ -61,6 +65,11 @@ public sealed class WeaponTemplate
 				case "AntiGround": AntiGround = field.Flag; break;
 				case "AntiAirborneVehicle": AntiAirborneVehicle = field.Flag; break;
 				case "AntiAirborneInfantry": AntiAirborneInfantry = field.Flag; break;
+				case "RadiusDamageAffects":
+					HurtsAllies = field.Values.Contains( "ALLIES" );
+					HurtsEnemies = field.Values.Contains( "ENEMIES" );
+					HurtsNeutrals = field.Values.Contains( "NEUTRALS" );
+					break;
 				case "DelayBetweenShots": ReadShotDelay( field ); break;
 			}
 		}

@@ -34,7 +34,9 @@ public sealed class GeneralsZeroHourMount : BaseGameMount
 			if ( path.EndsWith( ".dds" ) || path.EndsWith( ".tga" ) )
 				context.Add( ResourceType.Texture, path, new ArchiveTexture( path ) );
 			else if ( path.EndsWith( ".ini" ) )
-				context.Add( ResourceType.Text, path, new ArchiveText( path ) );
+				context.Add( ResourceType.Text, path, new ArchiveData( path ) );
+			else if ( path.EndsWith( ".map" ) )
+				context.Add( ResourceType.Binary, path, new ArchiveData( path ) );
 
 			// Animations share the extension, and start with an animation chunk
 			else if ( path.EndsWith( ".w3d" ) && Archives.ReadHeader( path ) is not (0x200 or 0x280) )

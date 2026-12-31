@@ -1,0 +1,349 @@
+/*
+**	Copyright 2025 Electronic Arts Inc.
+**	Modified 2026: ported to C# for s&box from Locomotor.cpp and Weapon.cpp.
+**	This is a modified version and is not the original program.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+**	Additional terms under GPL section 7 apply: see NOTICE.md.
+*/
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using SGenerals.Data;
+
+namespace SGenerals.Logic;
+
+// Inside the namespace, or s&box's own Vector2 would be used instead
+using System.Numerics;
+
+public sealed class Unit
+{
+	public sealed class Gun( WeaponTemplate template )
+	{
+		public readonly WeaponTemplate Template = template;
+		public int Ammo = template.ClipSize, ReadyFrame;
+	}
+
+	public int Id, Team;
+	public ObjectTemplate Template;
+	public LocomotorTemplate Locomotor;
+	public ArmorTemplate Armor;
+	public Gun[] Guns = [];
+
+	public Vector2 Position;
+	/// <summary>Radians. The turret's is relative to the body.</summary>
+	public float Angle, TurretAngle, Speed, Health;
+	public List<Vector2> Path = new();
+	public Unit Target;
+
+	/// <summary>True when ordered to attack, so it follows the target instead of only shooting when it can.</summary>
+	public bool Chase;
+	public int NextPathFrame;
+
+	public bool Alive => Health > 0;
+	public float Radius => Template.Geometry == "BOX" ? new Vector2( Template.MajorRadius, Template.MinorRadius ).Length() : Template.MajorRadius;
+	public Vector2 Facing => new( MathF.Cos( Angle ), MathF.Sin( Angle ) );
+}
+
+/// <summary>The rules of a battle, stepped 30 times a second. Knows nothing about s&box.</summary>
+// shortcut: ground units only, and no veterancy, upgrades, fog of war or bonuses, add each with its feature
+public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weapons, Dictionary<string, ArmorTemplate> armors, Dictionary<string, LocomotorTemplate> locomotors, int seed = 1 )
+{
+	/// <summary>Range is a quarter of a cell short so units don't stop right at its edge.</summary>
+	const float RangeMargin = MapFile.CellSize / 4;
+	const float AimSlack = 0.035f;
+
+	public readonly List<Unit> Units = new();
+	public readonly PathFinder Paths = new( map );
+	public int Frame { get; private set; }
+
+	/// <summary>Shooter, weapon, where it lands.</summary>
+	public event Action<Unit, WeaponTemplate, Vector2> Fired;
+	public event Action<Unit> Died;
+
+	readonly record struct Shot( int Frame, Unit Shooter, Unit Target, Vector2 Position, WeaponTemplate Weapon );
+	readonly List<Shot> shots = new();
+	readonly Random random = new( seed );
+	int nextId = 1;
+
+	public Unit Add( ObjectTemplate template, int team, Vector2 position, float angle = 0 )
+	{
+		var locomotor = template.Locomotors.GetValueOrDefault( "SET_NORMAL" )?.FirstOrDefault() ?? "";
+		var guns = new[] { "PRIMARY", "SECONDARY", "TERTIARY" }
+			.Select( x => weapons.GetValueOrDefault( template.WeaponIn( x ) ?? "" ) )
+			.Where( x => x is not null )
+			.Select( x => new Unit.Gun( x ) );
+
+		var unit = new Unit
+		{
+			Id = nextId++, Team = team, Template = template, Position = position, Angle = angle,
+			Health = MathF.Max( template.MaxHealth, 1 ),
+			Locomotor = locomotors.GetValueOrDefault( locomotor ),
+			Armor = armors.GetValueOrDefault( template.Armor ?? "" ),
+			Guns = guns.ToArray()
+		};
+		Units.Add( unit );
+		if ( unit.Locomotor is null ) Paths.Block( unit );
+		return unit;
+	}
+
+	public void Move( Unit unit, Vector2 goal )
+	{
+		(unit.Target, unit.Chase) = (null, false);
+		unit.Path = unit.Locomotor is null ? new() : Paths.Find( unit.Position, goal );
+	}
+
+	public void Attack( Unit unit, Unit target )
+	{
+		if ( unit == target || !target.Alive ) return;
+		(unit.Target, unit.Chase) = (target, true);
+		unit.NextPathFrame = 0;
+	}
+
+	public void Stop( Unit unit )
+	{
+		(unit.Target, unit.Chase) = (null, false);
+		unit.Path.Clear();
+	}
+
+	public void Step()
+	{
+		Frame++;
+		foreach ( var unit in Units )
+		{
+			if ( !unit.Alive ) continue;
+			Fight( unit );
+			Drive( unit );
+		}
+		Separate();
+
+		foreach ( var shot in shots.Where( x => x.Frame <= Frame ).ToArray() ) Land( shot );
+		shots.RemoveAll( x => x.Frame <= Frame );
+		Units.RemoveAll( x => !x.Alive );
+	}
+
+	void Fight( Unit unit )
+	{
+		if ( unit.Guns.Length == 0 ) return;
+		if ( unit.Target is { Alive: false } ) Stop( unit );
+
+		if ( unit.Target is null || !unit.Chase )
+		{
+			// Units look for something to shoot four times a second, not all on the same frame
+			if ( (Frame + unit.Id) % 8 == 0 ) unit.Target = FindTarget( unit );
+		}
+
+		if ( unit.Target is not { } target || BestGun( unit, target ) is not { } gun )
+		{
+			TurnTurret( unit, 0 );
+			return;
+		}
+
+		var distance = Gap( unit, target );
+		var inRange = distance <= gun.Template.AttackRange - RangeMargin;
+		if ( inRange && distance < gun.Template.MinimumAttackRange - RangeMargin ) return;
+
+		if ( !inRange )
+		{
+			if ( !unit.Chase || unit.Locomotor is null ) return;
+			if ( Frame < unit.NextPathFrame ) return;
+			unit.Path = Paths.Find( unit.Position, target.Position );
+			unit.NextPathFrame = Frame + IniFile.FramesPerSecond;
+			return;
+		}
+
+		if ( unit.Chase ) unit.Path.Clear();
+
+		var direction = target.Position - unit.Position;
+		var bearing = AngleBetween( unit.Angle, MathF.Atan2( direction.Y, direction.X ) );
+		var error = bearing;
+		if ( unit.Template.HasTurret )
+		{
+			TurnTurret( unit, bearing );
+			error = AngleBetween( unit.TurretAngle, bearing );
+		}
+		else if ( unit.Path.Count == 0 && unit.Locomotor is { } locomotor )
+		{
+			unit.Angle += Math.Clamp( bearing, -locomotor.TurnRate, locomotor.TurnRate );
+			error = AngleBetween( unit.Angle, MathF.Atan2( direction.Y, direction.X ) );
+		}
+		else if ( unit.Locomotor is null )
+		{
+			error = 0;
+		}
+
+		if ( MathF.Abs( error ) <= MathF.Max( gun.Template.AimDelta, AimSlack ) && Frame >= gun.ReadyFrame ) Fire( unit, gun, target );
+	}
+
+	static void TurnTurret( Unit unit, float goal )
+	{
+		var rate = unit.Template.TurretTurnRate;
+		unit.TurretAngle += Math.Clamp( AngleBetween( unit.TurretAngle, goal ), -rate, rate );
+	}
+
+	void Fire( Unit unit, Unit.Gun gun, Unit target )
+	{
+		var weapon = gun.Template;
+		var position = target.Position;
+		if ( weapon.ScatterRadius > 0 )
+		{
+			var angle = random.NextSingle() * MathF.Tau;
+			position += new Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * random.NextSingle() * weapon.ScatterRadius;
+		}
+
+		var delay = Vector2.Distance( unit.Position, position ) / MathF.Max( weapon.Speed, 1 );
+		shots.Add( new Shot( Frame + weapon.PreAttackDelay + (delay < 1 ? 0 : (int)MathF.Ceiling( delay )), unit, weapon.ScatterRadius > 0 ? null : target, position, weapon ) );
+		Fired?.Invoke( unit, weapon, position );
+
+		// No clip size means it never has to reload
+		if ( weapon.ClipSize > 0 && --gun.Ammo <= 0 )
+		{
+			gun.Ammo = weapon.ClipSize;
+			gun.ReadyFrame = Frame + Math.Max( weapon.ClipReloadFrames, 1 );
+		}
+		else
+		{
+			gun.ReadyFrame = Frame + Math.Max( random.Next( weapon.MinShotDelay, weapon.MaxShotDelay + 1 ), 1 );
+		}
+		gun.ReadyFrame += weapon.PreAttackDelay;
+	}
+
+	void Land( Shot shot )
+	{
+		var weapon = shot.Weapon;
+		var position = shot.Target?.Position ?? shot.Position;
+		var radius = MathF.Max( weapon.PrimaryDamageRadius, weapon.SecondaryDamageRadius );
+		if ( radius <= 0 )
+		{
+			if ( shot.Target is not null ) Hurt( shot.Target, weapon.PrimaryDamage, weapon.DamageType );
+			return;
+		}
+
+		foreach ( var victim in Units )
+		{
+			var distance = MathF.Max( 0, Vector2.Distance( position, victim.Position ) - victim.Radius );
+			if ( distance > radius ) continue;
+			if ( victim != shot.Target )
+			{
+				if ( victim == shot.Shooter ) continue;
+				var affected = victim.Team == shot.Shooter.Team ? weapon.HurtsAllies : victim.Team == 0 ? weapon.HurtsNeutrals : weapon.HurtsEnemies;
+				if ( !affected ) continue;
+			}
+			Hurt( victim, distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage, weapon.DamageType );
+		}
+	}
+
+	void Hurt( Unit unit, float damage, string type )
+	{
+		if ( !unit.Alive ) return;
+		unit.Health -= unit.Armor?.Adjust( type, damage ) ?? damage;
+		if ( unit.Alive ) return;
+		if ( unit.Locomotor is null ) Paths.Unblock( unit );
+		Died?.Invoke( unit );
+	}
+
+	/// <summary>The nearest enemy in sight that this unit can hurt. Team 0 is nobody's enemy.</summary>
+	Unit FindTarget( Unit unit )
+	{
+		if ( unit.Team == 0 ) return null;
+		return Units.Where( x => x.Alive && x.Team != 0 && x.Team != unit.Team )
+			.Select( x => (Unit: x, Distance: Gap( unit, x )) )
+			.Where( x => x.Distance <= unit.Template.VisionRange && BestGun( unit, x.Unit ) is { } gun && x.Distance <= gun.Template.AttackRange - RangeMargin )
+			.OrderBy( x => x.Distance ).FirstOrDefault().Unit;
+	}
+
+	static Unit.Gun BestGun( Unit unit, Unit target )
+	{
+		Unit.Gun best = null;
+		var most = 0f;
+		foreach ( var gun in unit.Guns )
+		{
+			if ( !gun.Template.AntiGround ) continue;
+			var damage = target.Armor?.Adjust( gun.Template.DamageType, gun.Template.PrimaryDamage ) ?? gun.Template.PrimaryDamage;
+			if ( damage > most ) (best, most) = (gun, damage);
+		}
+		return best;
+	}
+
+	/// <summary>Turns toward the next point on the path, slowing down the more it has to turn.</summary>
+	// shortcut: every ground unit uses the walking rules, add wheels and treads when their handling should differ
+	void Drive( Unit unit )
+	{
+		if ( unit.Locomotor is not { } locomotor ) return;
+
+		var goalSpeed = 0f;
+		if ( unit.Path.Count > 0 )
+		{
+			var next = unit.Path[0];
+			var reach = unit.Path.Count > 1 ? MathF.Max( MapFile.CellSize / 2, unit.Speed ) : MathF.Max( locomotor.CloseEnough, unit.Speed / 2 );
+			if ( Vector2.Distance( unit.Position, next ) <= reach )
+			{
+				unit.Path.RemoveAt( 0 );
+				if ( unit.Path.Count > 0 ) next = unit.Path[0];
+			}
+
+			if ( unit.Path.Count > 0 )
+			{
+				var direction = next - unit.Position;
+				var turn = AngleBetween( unit.Angle, MathF.Atan2( direction.Y, direction.X ) );
+				unit.Angle = Normalize( unit.Angle + Math.Clamp( turn, -locomotor.TurnRate, locomotor.TurnRate ) );
+				goalSpeed = (1 - MathF.Min( 1, MathF.Abs( turn ) / (MathF.PI / 4) )) * locomotor.Speed;
+
+				var left = direction.Length();
+				for ( var i = 1; i < unit.Path.Count; i++ ) left += Vector2.Distance( unit.Path[i - 1], unit.Path[i] );
+				var slowDown = unit.Speed - locomotor.MinSpeed;
+				if ( slowDown > 0 && left < slowDown * slowDown / locomotor.Braking * 0.5f * 1.05f ) goalSpeed = MathF.Min( goalSpeed, MathF.Max( locomotor.MinSpeed, unit.Speed - locomotor.Braking ) );
+			}
+		}
+
+		unit.Speed = unit.Speed < goalSpeed
+			? MathF.Min( goalSpeed, unit.Speed + locomotor.Acceleration )
+			: MathF.Max( goalSpeed, unit.Speed - locomotor.Braking );
+		TryPlace( unit, unit.Position + unit.Facing * unit.Speed );
+	}
+
+	void TryPlace( Unit unit, Vector2 position )
+	{
+		// A unit already on blocked ground may leave it
+		if ( Paths.IsOpen( position ) || !Paths.IsOpen( unit.Position ) ) unit.Position = position;
+		else unit.Speed = 0;
+	}
+
+	/// <summary>Pushes overlapping units apart.</summary>
+	// shortcut: checks every pair, use a grid once there are a few hundred units
+	void Separate()
+	{
+		for ( var i = 0; i < Units.Count; i++ )
+		{
+			for ( var j = i + 1; j < Units.Count; j++ )
+			{
+				Unit a = Units[i], b = Units[j];
+				if ( !a.Alive || !b.Alive || a.Locomotor is null || b.Locomotor is null ) continue;
+
+				var offset = b.Position - a.Position;
+				var overlap = (a.Radius + b.Radius) * 0.8f - offset.Length();
+				if ( overlap <= 0 ) continue;
+
+				var push = (offset.LengthSquared() > 0.001f ? Vector2.Normalize( offset ) : new Vector2( 1, 0 )) * MathF.Min( overlap / 2, 1 );
+				TryPlace( a, a.Position - push );
+				TryPlace( b, b.Position + push );
+			}
+		}
+	}
+
+	static float Gap( Unit a, Unit b ) => MathF.Max( 0, Vector2.Distance( a.Position, b.Position ) - a.Radius - b.Radius );
+	static float Normalize( float angle ) => MathF.IEEERemainder( angle, MathF.Tau );
+	static float AngleBetween( float from, float to ) => Normalize( to - from );
+}

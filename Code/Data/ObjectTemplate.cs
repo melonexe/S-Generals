@@ -1,0 +1,175 @@
+/*
+**	Copyright 2025 Electronic Arts Inc.
+**	Modified 2026: ported to C# for s&box from ThingTemplate.cpp, ThingFactory.cpp and WeaponSet.cpp.
+**	This is a modified version and is not the original program.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+**	Additional terms under GPL section 7 apply: see NOTICE.md.
+*/
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace SGenerals.Data;
+
+/// <summary>What a unit, building or prop is.</summary>
+// shortcut: only the fields the first playable slice needs, and no Add/Remove/ReplaceModule, which only map files use
+public sealed class ObjectTemplate
+{
+	public sealed record Set( string[] Conditions, Dictionary<string, string> Values );
+
+	public string Name, Side = "", Model = "", Geometry = "SPHERE";
+	public HashSet<string> KindOf = new( StringComparer.OrdinalIgnoreCase );
+	public float VisionRange, MaxHealth, Scale = 1, MajorRadius = 1, MinorRadius = 1, Height = 1, TurretTurnRate;
+	public bool HasTurret;
+	public int BuildCost;
+
+	/// <summary>Set name, such as SET_NORMAL, to the locomotors in it.</summary>
+	public Dictionary<string, string[]> Locomotors = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>Values are weapon names by slot: PRIMARY, SECONDARY, TERTIARY.</summary>
+	public List<Set> WeaponSets = new();
+	public List<Set> ArmorSets = new();
+
+	bool ownWeapons, ownArmor, ownModel;
+
+	/// <summary>Reads object files in the order the original does: the default file first.</summary>
+	public static Dictionary<string, ObjectTemplate> ReadAll( IEnumerable<string> texts )
+	{
+		var all = new Dictionary<string, ObjectTemplate>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var block in texts.SelectMany( IniFile.Read ) )
+		{
+			var copied = block.Type.ToLowerInvariant() switch
+			{
+				"object" => all.GetValueOrDefault( "DefaultThingTemplate" ),
+				"objectreskin" => all.GetValueOrDefault( block.Parent ) ?? throw new InvalidDataException( $"{block.Name} reskins {block.Parent}, which isn't defined yet" ),
+				_ => throw new InvalidDataException( $"Expected an Object, not {block.Type} {block.Name}" )
+			};
+
+			var template = copied?.Copy() ?? new ObjectTemplate();
+			template.Name = block.Name;
+			template.Read( block );
+			all[block.Name] = template;
+		}
+		return all;
+	}
+
+	/// <summary>The set for a unit with no upgrades or veterancy.</summary>
+	public string WeaponIn( string slot ) => Plain( WeaponSets )?.Values.GetValueOrDefault( slot );
+	public string Armor => Plain( ArmorSets )?.Values.GetValueOrDefault( "Armor" );
+
+	static Set Plain( List<Set> sets ) => sets.FirstOrDefault( x => x.Conditions.Length == 0 );
+
+	ObjectTemplate Copy() => new()
+	{
+		Side = Side, Model = Model, Geometry = Geometry,
+		VisionRange = VisionRange, MaxHealth = MaxHealth, Scale = Scale, BuildCost = BuildCost,
+		MajorRadius = MajorRadius, MinorRadius = MinorRadius, Height = Height,
+		HasTurret = HasTurret, TurretTurnRate = TurretTurnRate,
+		KindOf = new( KindOf, KindOf.Comparer ),
+		Locomotors = new( Locomotors, Locomotors.Comparer ),
+		WeaponSets = new( WeaponSets ),
+		ArmorSets = new( ArmorSets )
+	};
+	void Read( IniFile.Block block )
+	{
+		foreach ( var field in block.Fields )
+		{
+			switch ( field.Name.ToLowerInvariant() )
+			{
+				case "side": Side = field.Text; break;
+				case "kindof": ReadKindOf( field.Values ); break;
+				case "visionrange": VisionRange = field.Number; break;
+				case "buildcost": BuildCost = field.Integer; break;
+				case "scale": Scale = field.Number; break;
+				case "geometry": Geometry = field.Text.ToUpperInvariant(); break;
+				case "geometrymajorradius": MajorRadius = field.Number; break;
+				case "geometryminorradius": MinorRadius = field.Number; break;
+				case "geometryheight": Height = field.Number; break;
+				case "locomotor": Locomotors[field.Text] = field.Values.Skip( 1 ).ToArray(); break;
+			}
+		}
+
+		foreach ( var child in block.Children )
+		{
+			switch ( child.Type.ToLowerInvariant() )
+			{
+				// The first set an object lists replaces the ones it inherited
+				case "weaponset":
+					if ( !ownWeapons ) WeaponSets.Clear();
+					ownWeapons = true;
+					WeaponSets.Add( ReadSet( child, "Weapon" ) );
+					break;
+				case "armorset":
+					if ( !ownArmor ) ArmorSets.Clear();
+					ownArmor = true;
+					ArmorSets.Add( ReadSet( child, "Armor" ) );
+					break;
+				case "body":
+					foreach ( var field in child.Fields )
+						if ( field.Name.Equals( "MaxHealth", StringComparison.OrdinalIgnoreCase ) ) MaxHealth = field.Number;
+					break;
+				case "draw":
+					if ( !ownModel && FindModel( child ) is { } model ) (Model, ownModel) = (model, true);
+					break;
+				case "behavior":
+					if ( child.Children.FirstOrDefault( x => x.Type.Equals( "Turret", StringComparison.OrdinalIgnoreCase ) ) is { } turret ) ReadTurret( turret );
+					break;
+			}
+		}
+	}
+
+	/// <summary>"A B" sets the list, "+A -B" changes the inherited one.</summary>
+	void ReadKindOf( string[] words )
+	{
+		if ( words.Length > 0 && words[0][0] is not ('+' or '-') ) KindOf.Clear();
+		foreach ( var word in words )
+		{
+			if ( word[0] == '-' ) KindOf.Remove( word[1..] );
+			else if ( !word.Equals( "NONE", StringComparison.OrdinalIgnoreCase ) ) KindOf.Add( word.TrimStart( '+' ) );
+		}
+	}
+
+	static Set ReadSet( IniFile.Block block, string valueField )
+	{
+		var conditions = Array.Empty<string>();
+		var values = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var field in block.Fields )
+		{
+			if ( field.Name.Equals( "Conditions", StringComparison.OrdinalIgnoreCase ) )
+				conditions = field.Values.Where( x => !x.Equals( "None", StringComparison.OrdinalIgnoreCase ) ).ToArray();
+			else if ( field.Name.Equals( valueField, StringComparison.OrdinalIgnoreCase ) )
+				values[field.Values.Length > 1 ? field.Text : valueField] = field.Values[^1];
+		}
+		return new Set( conditions, values );
+	}
+
+	/// <summary>The model for an undamaged unit doing nothing.</summary>
+	static string FindModel( IniFile.Block draw )
+	{
+		var state = draw.Children.FirstOrDefault( x => x.Type.Equals( "DefaultConditionState", StringComparison.OrdinalIgnoreCase ) )
+			?? draw.Children.FirstOrDefault( x => x.Type.Equals( "ConditionState", StringComparison.OrdinalIgnoreCase ) && x.Name.Equals( "NONE", StringComparison.OrdinalIgnoreCase ) );
+		var model = state?.Fields.FirstOrDefault( x => x.Name.Equals( "Model", StringComparison.OrdinalIgnoreCase ) ).Values?.FirstOrDefault();
+		return model is null || model.Equals( "NONE", StringComparison.OrdinalIgnoreCase ) ? null : model;
+	}
+
+	void ReadTurret( IniFile.Block turret )
+	{
+		HasTurret = true;
+		foreach ( var field in turret.Fields )
+			if ( field.Name.Equals( "TurretTurnRate", StringComparison.OrdinalIgnoreCase ) ) TurretTurnRate = field.RadiansPerFrame;
+	}
+}

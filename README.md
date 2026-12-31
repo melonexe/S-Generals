@@ -2,36 +2,45 @@
 
 An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hour* from your own copy of the game, with the aim of making it playable in s&box. The code is ported to C# from the source EA released under the GPL.
 
-**It is not playable yet.** So far there is the mount, which reads the game's files, and the first of the game's data definitions.
+**This is an early slice, not the full game.** You can move a few units and fight, with no bases, building or opponent AI. It has only been run on the built-in test field so far, not yet with the original's units and maps in s&box.
 
 ## What works
 
 | Part | State |
 |---|---|
-| Reading the game's `.big` archives | Tested on a full Zero Hour install |
-| Reading `.w3d` models | Tested on the same install; every file the mount lists as a model parses |
-| Reading weapon, armour and movement data | Tested on the same install, not yet used by any gameplay |
-| Showing textures and models in s&box | Written and compiles, not yet run in s&box |
+| Reading archives, models, units, weapons and maps | Tested outside s&box on a full Zero Hour install; all 150 maps read |
+| Moving, finding a path, shooting, damage and armour | Tested with the original's unit data outside s&box, and in s&box on the test field |
+| Selecting units and giving orders with the mouse | Written; the mouse buttons themselves are not tested yet |
+| Showing the original's textures, models and maps in s&box | Written and compiles, not yet run in s&box |
 | Steam ownership check | Written and compiles, not yet run in s&box |
-| Animation, sound, maps, units, game rules | Not started |
+| Animation, turning turrets, sound, blended terrain, water, aircraft, bases | Not started |
 
+## Trying it
+
+Open the project in s&box and press Play. Without Zero Hour on Steam you get a small test field with made-up units, which uses nothing from the original game.
+
+- Left click or drag: select your blue units
+- Right click: move, or attack what you clicked
+- W, A, S, D: move the camera
+- Mouse wheel: zoom
 ## You need your own copy
 
 No game files are included here, and none will be added. The mount loads them only when Steam says that you own Zero Hour (app 2732960) and it is installed. Copies from the EA app or a disc are not recognised.
 
-## Trying the mount
+## Playing with the original's units and maps
 
 These steps come from reading the engine's source and have not been tried from start to finish.
 
 1. Install Zero Hour through Steam.
 2. Copy the `Mount` folder into the `mounts` folder of your s&box install.
-3. Restart s&box and look for "Generals Zero Hour" among the mounts.
+3. Restart s&box, open this project and press Play. The map is set by `MapName` on the `Battle` object in the scene.
 
 ## Layout
 
 - `Mount/`: the s&box mount project
 - `Code/Data/`: readers for the original's data files
-- `Code/`, `Editor/`, `Assets/`: the s&box game project, otherwise still the empty template
+- `Code/Logic/`: the rules of a battle, which don't depend on s&box
+- `Code/Game/`: what you see and control in s&box, and the test field
 
 ## Licence
 

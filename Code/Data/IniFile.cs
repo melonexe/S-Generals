@@ -54,42 +54,55 @@ public static class IniFile
 		};
 	}
 
-	public sealed record Block( string Type, string Name, List<Field> Fields );
+	/// <summary>Parent is what an ObjectReskin copies, or the tag of a module.</summary>
+	public sealed record Block( string Type, string Name, string Parent, List<Field> Fields, List<Block> Children );
 
-	// shortcut: flat blocks only, add nesting when Object definitions are read
+	/// <summary>Words that open a block inside an Object. Everything else is a field.</summary>
+	static readonly HashSet<string> nested = new( StringComparer.OrdinalIgnoreCase )
+	{
+		"Behavior", "Body", "Draw", "ClientUpdate", "ArmorSet", "WeaponSet", "Prerequisites", "UnitSpecificSounds", "UnitSpecificFX",
+		"InheritableModule", "OverrideableByLikeKind", "AddModule", "ReplaceModule",
+		"DefaultConditionState", "ConditionState", "TransitionState", "Turret", "AltTurret",
+		"AttackAreaDecal", "TargetingReticleDecal", "GridDecalTemplate", "DeliveryDecal"
+	};
+
 	public static IEnumerable<Block> Read( string text )
 	{
-		Block block = null;
+		var open = new Stack<Block>();
 		foreach ( var line in text.Split( '\n' ) )
 		{
 			var words = line.Split( ';' )[0].Split( [' ', '\t', '\r', '='], StringSplitOptions.RemoveEmptyEntries );
 			if ( words.Length == 0 ) continue;
 
-			if ( block is null )
+			if ( open.Count > 0 && words[0].Equals( "End", StringComparison.OrdinalIgnoreCase ) )
 			{
-				block = new Block( words[0], words.Length > 1 ? words[1] : "", new() );
+				var block = open.Pop();
+				if ( open.Count == 0 ) yield return block;
 			}
-			else if ( words[0].Equals( "End", StringComparison.OrdinalIgnoreCase ) )
+			else if ( open.Count == 0 || (nested.Contains( words[0] ) && !IsTurretName( words )) )
 			{
-				yield return block;
-				block = null;
+				var block = new Block( words[0], words.ElementAtOrDefault( 1 ) ?? "", words.ElementAtOrDefault( 2 ) ?? "", new(), new() );
+				if ( open.Count > 0 ) open.Peek().Children.Add( block );
+				open.Push( block );
 			}
 			else
 			{
-				block.Fields.Add( new Field( words[0], words.Skip( 1 ).ToArray() ) );
+				open.Peek().Fields.Add( new Field( words[0], words.Skip( 1 ).ToArray() ) );
 			}
 		}
 
-		if ( block is not null ) throw new InvalidDataException( $"{block.Type} {block.Name} has no End" );
+		if ( open.Count > 0 ) throw new InvalidDataException( $"{open.Peek().Type} {open.Peek().Name} has no End" );
 	}
 
+	/// <summary>"Turret" alone opens a block, "Turret = Bone" names the bone that turns.</summary>
+	static bool IsTurretName( string[] words ) => words.Length > 1 && words[0].EndsWith( "Turret", StringComparison.OrdinalIgnoreCase );
 	public static int ToFrames( float milliseconds ) => (int)MathF.Ceiling( milliseconds * FramesPerSecond / 1000 );
 
 	/// <summary>Like the original, reads the number a word starts with and ignores what follows, such as "%" or "f".</summary>
 	public static float ParseNumber( string word )
 	{
 		var length = 0;
-		while ( length < word.Length && (char.IsAsciiDigit( word[length] ) || word[length] == '.' || (length == 0 && word[0] is '-' or '+')) ) length++;
+		while ( length < word.Length && (char.IsAsciiDigit( word[length] ) || (word[length] == '.' && word.IndexOf( '.' ) == length) || (length == 0 && word[0] is '-' or '+')) ) length++;
 
 		return float.TryParse( word.AsSpan( 0, length ), NumberStyles.Float, CultureInfo.InvariantCulture, out var number )
 			? number
