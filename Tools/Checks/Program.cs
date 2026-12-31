@@ -1,7 +1,7 @@
 using System.Collections.Generic; using System; using System.IO; using System.Linq; using System.Text; using GeneralsMount; using SGenerals.Data;
 var root = args[0];
 var big = new BigArchives( Directory.GetFiles( root, "*.big", SearchOption.AllDirectories ).Select( x => Path.GetRelativePath( root, x ) ), x => File.OpenRead( Path.Combine( root, x ) ) );
-SoundTests.Run( big );
+SoundTests.Run( big ); ScriptTests.Run( root, big );
 Console.WriteLine( "default files: " + string.Join( ", ", big.Paths.Where( x => x.StartsWith( "data/ini/default/" ) ) ) );
 IniFile.Block[] Load( string n ) => IniFile.Read( Encoding.Latin1.GetString( big.Read( $"data/ini/{n}.ini" ) ) ).ToArray();
 var w = Load( "weapon" ); var a = Load( "armor" ); var l = Load( "locomotor" );

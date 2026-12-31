@@ -187,7 +187,7 @@ public sealed class Opponent
 		if ( !Mine.Any( x => x.IsDozer ) && !Queued( x => x.KindOf.Contains( "DOZER" ) ) ) TrainAny( x => x.KindOf.Contains( "DOZER" ) );
 
 		var centers = Mine.Count( x => x.Template.Economy.IsSupplyCenter && x.IsReady );
-		if ( Mine.Count( x => x.Template.Economy.IsTruck ) < centers * side.Trucks && !Queued( x => x.Economy.IsTruck ) ) TrainAny( x => x.Economy.IsTruck );
+		if ( Mine.Count( x => x.Template.Economy.IsTruck ) < centers * side.Trucks[1] && !Queued( x => x.Economy.IsTruck ) ) TrainAny( x => x.Economy.IsTruck );
 	}
 
 	void TrainAny( Func<ObjectTemplate, bool> fits )

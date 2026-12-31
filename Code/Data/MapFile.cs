@@ -1,6 +1,6 @@
 /*
 **	Copyright 2025 Electronic Arts Inc.
-**	Modified 2026: ported to C# for s&box from DataChunk.cpp, WorldHeightMap.cpp and refdecode.cpp.
+**	Modified 2026: ported to C# for s&box from WorldHeightMap.cpp, PolygonTrigger.cpp, TerrainLogic.cpp and refdecode.cpp.
 **	This is a modified version and is not the original program.
 **
 **	This program is free software: you can redistribute it and/or modify
@@ -40,6 +40,37 @@ public sealed class MapFile
 	public sealed record CliffTexture( int Tile, float[] Coordinates, bool Flip );
 	public sealed record MapObject( string Name, float X, float Y, float Z, float Angle, int Flags, Dictionary<string, object> Properties );
 
+	/// <summary>An area that scripts refer to by name, such as a base's surroundings.</summary>
+	public sealed class Area( string name, (int X, int Y)[] points )
+	{
+		public readonly string Name = name;
+		readonly int left = points.Min( x => x.X ), right = points.Max( x => x.X ), bottom = points.Min( x => x.Y ), top = points.Max( x => x.Y );
+		public (float X, float Y) Center => ((left + right) / 2f, (bottom + top) / 2f);
+		/// <summary>The original adds the top and bottom where it means to subtract them, so this is larger than the area looks.</summary>
+		public float Radius { get; } = MathF.Sqrt( Square( (points.Max( x => x.X ) - points.Min( x => x.X )) / 2f ) + Square( (points.Max( x => x.Y ) + points.Min( x => x.Y )) / 2f ) );
+		static float Square( float x ) => x * x;
+
+		public bool Contains( float worldX, float worldY )
+		{
+			int x = (int)worldX, y = (int)worldY;
+			if ( x < left || y < bottom || x > right || y > top ) return false;
+			var inside = false;
+			for ( var i = 0; i < points.Length; i++ )
+			{
+				var (a, b) = (points[i], points[(i + 1) % points.Length]);
+				if ( a.Y == b.Y || (a.Y < y && b.Y < y) || (a.Y >= y && b.Y >= y) || (a.X < x && b.X < x) ) continue;
+				if ( a.X + (b.X - a.X) * (y - a.Y) / (float)(b.Y - a.Y) >= x ) inside = !inside;
+			}
+			return inside;
+		}
+	}
+
+	/// <summary>A named point, on up to three paths, with the points that can come after it.</summary>
+	public sealed record Waypoint( int Id, string Name, float X, float Y, string[] Paths, bool BothWays )
+	{
+		public readonly List<Waypoint> Next = new();
+	}
+
 	public int Width, Height, Border;
 	/// <summary>The cells a battle may use, from the inside of the border.</summary>
 	public int PlayWidth, PlayHeight;
@@ -53,9 +84,11 @@ public sealed class MapFile
 	public List<TileSet> TileSets = new();
 	public List<MapObject> Objects = new();
 
-	byte[] data;
-	int position;
-	readonly Dictionary<uint, string> names = new();
+	public List<Area> Areas = new();
+	public List<Waypoint> Waypoints = new();
+
+	/// <summary>Null once the map is read.</summary>
+	ChunkReader read;
 
 	/// <summary>A map made in code, all one tile and with nothing on it.</summary>
 	public MapFile( int width, int height, byte[] heights )
@@ -70,20 +103,11 @@ public sealed class MapFile
 
 	public MapFile( byte[] file )
 	{
-		data = Unpack( file );
-		if ( Encoding.Latin1.GetString( data, 0, 4 ) != "CkMp" ) throw new InvalidDataException( "Not a map" );
-
-		position = 4;
-		var count = Int();
-		for ( var i = 0; i < count; i++ )
-		{
-			var name = Text( data[position++] );
-			names[(uint)Int()] = name;
-		}
-
-		ReadChunks( data.Length );
+		read = new ChunkReader( Unpack( file ) );
+		ReadChunks( null );
 		if ( Heights.Length == 0 || Tiles.Length == 0 ) throw new InvalidDataException( "The map has no terrain" );
-		data = null;
+		LinkWaypoints();
+		read = null;
 	}
 
 	/// <summary>Height at a grid point. Points off the edge take the nearest one's.</summary>
@@ -101,24 +125,60 @@ public sealed class MapFile
 		return dy > dx ? a + dy * (d - a) + dx * (c - d) : a + dx * (b - a) + dy * (c - b);
 	}
 
-	void ReadChunks( int end )
+	void ReadChunks( int? end )
 	{
-		while ( position + 10 <= end )
+		foreach ( var (name, version, next) in read.Chunks( end ) )
 		{
-			var name = names.GetValueOrDefault( (uint)Int(), "" );
-			var version = BinaryPrimitives.ReadUInt16LittleEndian( Take( 2 ) );
-			var size = Int();
-			var next = position + size;
-			if ( size < 0 || next > end ) throw new InvalidDataException( $"Map section {name} is cut short" );
-
 			switch ( name )
 			{
 				case "HeightMapData": ReadHeights( version ); break;
 				case "BlendTileData": ReadTiles( version ); break;
 				case "ObjectsList": ReadChunks( next ); break;
 				case "Object": ReadObject( version ); break;
+				case "PolygonTriggers": ReadAreas( version ); break;
+				case "WaypointsList":
+					for ( var left = Int(); left > 0; left-- ) links.Add( (Int(), Int()) );
+					break;
 			}
-			position = next;
+		}
+	}
+
+	readonly List<(int From, int To)> links = new();
+
+	void ReadAreas( int version )
+	{
+		for ( var left = Int(); left > 0; left-- )
+		{
+			var name = Text();
+			if ( version >= 4 ) Text();
+			Int();
+			if ( version >= 2 ) Take( 1 );
+			if ( version >= 3 ) Take( 5 );
+			var points = new (int, int)[Math.Clamp( Int(), 0, 1 << 16 )];
+			for ( var i = 0; i < points.Length; i++ )
+			{
+				points[i] = (Int(), Int());
+				Int();
+			}
+			if ( points.Length >= 2 ) Areas.Add( new( name, points ) );
+		}
+	}
+
+	/// <summary>The last waypoint in the file comes first, as in the original.</summary>
+	void LinkWaypoints()
+	{
+		foreach ( var item in Objects )
+		{
+			if ( item.Properties.GetValueOrDefault( "waypointID" ) is not int id ) continue;
+			string Word( string key ) => item.Properties.GetValueOrDefault( key ) as string ?? "";
+			Waypoints.Insert( 0, new( id, Word( "waypointName" ), item.X, item.Y, [Word( "waypointPathLabel1" ), Word( "waypointPathLabel2" ), Word( "waypointPathLabel3" )], item.Properties.GetValueOrDefault( "waypointPathBiDirectional" ) is true ) );
+		}
+		foreach ( var (from, to) in links )
+		{
+			Waypoint a = Waypoints.LastOrDefault( x => x.Id == from ), b = Waypoints.LastOrDefault( x => x.Id == to );
+			if ( a is null || b is null || a == b || a.Next.Contains( b ) ) continue;
+			a.Next.Add( b );
+			if ( a.BothWays && !b.Next.Contains( a ) ) b.Next.Add( a );
 		}
 	}
 
@@ -260,40 +320,13 @@ public sealed class MapFile
 		float x = Real(), y = Real(), z = Real(), angle = Real();
 		var flags = Int();
 		var name = Text();
-		Objects.Add( new MapObject( name, x, y, version <= 2 ? 0 : z, angle, flags, version >= 2 ? Properties() : new() ) );
+		Objects.Add( new MapObject( name, x, y, version <= 2 ? 0 : z, angle, flags, version >= 2 ? read.Properties() : new() ) );
 	}
 
-	Dictionary<string, object> Properties()
-	{
-		var properties = new Dictionary<string, object>();
-		var count = BinaryPrimitives.ReadUInt16LittleEndian( Take( 2 ) );
-		for ( var i = 0; i < count; i++ )
-		{
-			var key = Int();
-			properties[names.GetValueOrDefault( (uint)key >> 8, "" )] = (key & 0xff) switch
-			{
-				0 => Take( 1 )[0] != 0,
-				1 => Int(),
-				2 => Real(),
-				3 => Text(),
-				4 => Encoding.Unicode.GetString( Take( 2 * BinaryPrimitives.ReadUInt16LittleEndian( Take( 2 ) ) ) ),
-				_ => throw new InvalidDataException( "Unknown property type in map" )
-			};
-		}
-		return properties;
-	}
-
-	ReadOnlySpan<byte> Take( int count )
-	{
-		if ( count < 0 || count > data.Length - position ) throw new InvalidDataException( "The map ends too soon" );
-		position += count;
-		return data.AsSpan( position - count, count );
-	}
-
-	int Int() => BinaryPrimitives.ReadInt32LittleEndian( Take( 4 ) );
-	float Real() => BinaryPrimitives.ReadSingleLittleEndian( Take( 4 ) );
-	string Text() => Text( BinaryPrimitives.ReadUInt16LittleEndian( Take( 2 ) ) );
-	string Text( int length ) => Encoding.Latin1.GetString( Take( length ) );
+	ReadOnlySpan<byte> Take( int count ) => read.Take( count );
+	int Int() => read.Int();
+	float Real() => read.Real();
+	string Text() => read.Text();
 
 	/// <summary>Most maps are compressed, with a four letter tag and the full size in front.</summary>
 	static byte[] Unpack( byte[] file )
