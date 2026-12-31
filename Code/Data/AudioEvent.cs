@@ -70,13 +70,13 @@ public sealed record AudioEvent
 		return pick == last && Sounds.Length > 2 ? (pick + 1) % Sounds.Length : pick;
 	}
 
-	/// <summary>Reads sound files in order. Every event starts as a copy of DefaultSoundEffect.</summary>
+	/// <summary>Reads sound and speech files in order. Every event starts as a copy of its kind's default.</summary>
 	public static Dictionary<string, AudioEvent> ReadAll( IEnumerable<string> texts )
 	{
 		var all = new Dictionary<string, AudioEvent>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var block in texts.SelectMany( IniFile.Read ).Where( x => x.Type.Equals( "AudioEvent", StringComparison.OrdinalIgnoreCase ) ) )
+		foreach ( var block in texts.SelectMany( IniFile.Read ).Where( x => x.Type is "AudioEvent" or "DialogEvent" ) )
 		{
-			var audio = (all.GetValueOrDefault( "DefaultSoundEffect" ) ?? new AudioEvent()) with { Name = block.Name };
+			var audio = (all.GetValueOrDefault( block.Type == "DialogEvent" ? "DefaultDialog" : "DefaultSoundEffect" ) ?? new AudioEvent()) with { Name = block.Name };
 			foreach ( var field in block.Fields ) audio.Read( field );
 			all[block.Name] = audio;
 		}
@@ -88,6 +88,7 @@ public sealed record AudioEvent
 		switch ( field.Name.ToLowerInvariant() )
 		{
 			case "sounds": Sounds = field.Values.Select( x => x.ToLowerInvariant() ).ToArray(); break;
+			case "filename": Sounds = [System.IO.Path.GetFileNameWithoutExtension( field.Text ).ToLowerInvariant()]; break;
 			case "type": Type = field.Values.Select( x => x.ToUpperInvariant() ).ToArray(); break;
 			case "control": Control = field.Values.Select( x => x.ToUpperInvariant() ).ToArray(); break;
 			case "volume": Volume = field.Number / 100; break;

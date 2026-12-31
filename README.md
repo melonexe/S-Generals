@@ -21,6 +21,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Supply trucks | Tested outside s&box, and seen working in s&box; they load beside a building instead of driving into it, so trips are a little shorter than the original's |
 | Training units, the queue and rally points | Tested outside s&box, and in s&box for China's barracks and war factory |
 | Command bar, health bars and messages like the original's | China's bar works in s&box, laid out by the original's own window files and drawn with its pictures, text and colours. It was checked against EA's source, not side by side with the running game, and clicked from a script, not yet with a real mouse |
+| Base defences | The Gatling Cannon shoots while there's enough power. Without it, defences go dark under a lightning icon, and the officer says so. Soldiers can go into Bunkers and empty houses, shoot from inside and be sent out again. Checked in s&box, apart from houses, which are only tested outside it, and the sounds, which haven't been checked by ear |
 | Radar | China's, bought at the command centre, works in s&box: the map, units, what the camera sees, looking around by clicking it and the warning when you're attacked. Losing it with its building or without enough power is tested outside s&box. The warning sounds haven't been checked by ear |
 | Upgrades | China's Chain Guns, Black Napalm, Uranium Shells, Nuclear Tanks and Nationalism, tested outside s&box with the original's data; Chain Guns also researched in s&box. The opponent buys them when it has money to spare |
 | Hordes and Gattling guns that speed up | Tested outside s&box; the marker under units in a horde isn't shown yet |
@@ -35,13 +36,13 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 - America's and the GLA's economies: aircraft, Chinooks, workers, tunnels and the black market
 - The other upgrades, such as mines, capturing and the Overlord's add-ons, and those of the other sides
 - Experience, generals' points and special powers
-- Aircraft, transports, garrisons, capturing buildings, stealth, mines and crushing
+- Aircraft, transports, capturing buildings, stealth, mines and crushing
 - Fog of war, so the radar shows every enemy, and water and bridges on the radar
 - The radar dish on the command centre, and other parts of a building or unit that the original draws as a second model
 - Water, bridges, roads, the radiation and fire some weapons leave behind, and particle effects
 - In the interface: what the options, chat, beacon and general's buttons open, the original's mouse pointers, and the frames for the other sides. Command buttons for things that aren't made yet are grey and say so
 - The original's exact lettering: it uses Windows' Arial and Times New Roman, so the text here relies on those being installed
-- Music, the announcer and looping sounds
+- Music, looping sounds and most of what the announcer says
 - Campaigns, Generals Challenge, saving and multiplayer
 
 ## Trying it
@@ -55,6 +56,7 @@ Open the project in s&box and press Play. Without Zero Hour on Steam you get a s
 - With a building, right click the ground to set where its new units gather
 - Command bar: click a button to build or train, and click something in the queue to cancel it
 - Attack move: click its button, then the ground
+- Soldiers: right click a Bunker or an empty house to go in. Select the building to send them out
 - Radar: left click to look there, right click to send the selected units there
 - The red button with an arrow lowers the bar, and the crossed tools find a dozer with nothing to do
 - Placing a building: click to put it down, drag before letting go to turn it, right click to stop

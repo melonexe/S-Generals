@@ -87,7 +87,7 @@ public sealed class Opponent
 	}
 
 	IEnumerable<Unit> Mine => battle.Units.Where( x => x.Alive && x.Team == team );
-	IEnumerable<Unit> Enemies => battle.Units.Where( x => x.Alive && x.Team != team && x.Team != 0 );
+	IEnumerable<Unit> Enemies => battle.Units.Where( x => x.Alive && x.Inside is null && x.Team != team && x.Team != 0 );
 
 	/// <summary>Called once for each step of the battle.</summary>
 	public void Step()

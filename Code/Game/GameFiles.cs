@@ -38,6 +38,12 @@ public sealed class GameFiles
 	public Edges[] SolidAreas = [];
 	/// <summary>Sounds that belong to no unit, such as RadarNotifyOnlineSound.</summary>
 	public Dictionary<string, string> CommonSounds = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>What the side's officer says when power runs short, and how long until it's said again.</summary>
+	public string LowPowerSpeech;
+	public int LowPowerWait;
+	/// <summary>The moving icon over something that has stopped, and how long each picture stays, in seconds.</summary>
+	public string[] StoppedIcon = [];
+	public float StoppedIconDelay;
 	/// <summary>Special powers that have to be bought with a general's points first.</summary>
 	readonly HashSet<string> boughtPowers = new( StringComparer.OrdinalIgnoreCase );
 	float fontGrowth = 0.7f;
@@ -93,7 +99,13 @@ public sealed class GameFiles
 			foreach ( var block in IniFile.Read( await Load<string>( path ) ?? "" ) )
 				foreach ( var field in block.Fields.Where( x => x.Name == "Texture" ) ) files.TerrainTextures[block.Name] = field.Text;
 
-		files.Sounds = AudioEvent.ReadAll( [await Text( "data/ini/default/soundeffects.ini" ), await Text( "data/ini/soundeffects.ini" ), await Text( "data/ini/voice.ini" )] );
+		files.Sounds = AudioEvent.ReadAll( [await Text( "data/ini/default/soundeffects.ini" ), await Text( "data/ini/soundeffects.ini" ), await Text( "data/ini/voice.ini" ), await Text( "data/ini/default/speech.ini" ), await Text( "data/ini/speech.ini" )] );
+		var lowPower = IniFile.Read( await Text( "data/ini/eva.ini" ) ).First( x => x.Name.Equals( "LowPower", StringComparison.OrdinalIgnoreCase ) );
+		files.LowPowerWait = lowPower.Fields.First( x => x.Name == "TimeBetweenChecksMS" ).Frames;
+		files.LowPowerSpeech = lowPower.Children.First( x => x.Fields.Any( field => field.Name == "Side" && field.Text == "China" ) ).Fields.First( x => x.Name == "Sounds" ).Text;
+		var stopped = IniFile.Read( await Text( "data/ini/animation2d.ini" ) ).First( x => x.Name == "Disabled" ).Fields;
+		files.StoppedIcon = stopped.Where( x => x.Name == "Image" ).Select( x => x.Text ).ToArray();
+		files.StoppedIconDelay = stopped.First( x => x.Name == "AnimationDelay" ).Number / 1000;
 		foreach ( var field in IniFile.Read( await Text( "data/ini/miscaudio.ini" ) ).SelectMany( x => x.Fields ).Where( x => x.Values.Length > 0 ) ) files.CommonSounds[field.Name] = field.Text;
 		files.Effects = AudioEvent.ReadEffects( await Text( "data/ini/fxlist.ini" ) );
 		// Speech is in a folder named after the install's language, and wins over a file of the same name outside it

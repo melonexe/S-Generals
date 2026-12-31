@@ -90,6 +90,7 @@ public sealed partial class Unit
 			yield return "PARTIALLY_CONSTRUCTED";
 			yield return "ACTIVELY_BEING_CONSTRUCTED";
 		}
+		if ( Garrison.Count > 0 ) yield return "GARRISONED";
 		if ( IsWorking ) yield return "ACTIVELY_CONSTRUCTING";
 		if ( DoorOpened >= 0 ) yield return "DOOR_1_OPENING";
 		if ( DoorWaiting >= 0 ) yield return "DOOR_1_WAITING_OPEN";
@@ -182,7 +183,7 @@ public sealed partial class Battle
 		}
 		if ( high - low > Rules.HeightVariation ) return PlaceAnswer.NotFlat;
 
-		foreach ( var other in Units.Where( x => x.Alive ) )
+		foreach ( var other in Units.Where( x => x.Alive && x.Inside is null ) )
 		{
 			if ( (other.Locomotor is null || (other.Team != team && other.Team != 0)) && Overlap( building, other ) ) return PlaceAnswer.InTheWay;
 			if ( other.Template.Economy.IsSupplySource && what.KindOf.Contains( "CANNOT_BUILD_NEAR_SUPPLIES" ) && Overlap( building, other, Rules.SupplyBorder ) ) return PlaceAnswer.NearSupplies;
@@ -273,6 +274,7 @@ public sealed partial class Battle
 	public void Sell( Unit building )
 	{
 		if ( !building.IsReady || !building.IsStructure || building.Team == 0 ) return;
+		Evacuate( building );
 		(building.SoldFrame, building.Construction) = (Frame, 99.9f);
 	}
 
@@ -289,6 +291,7 @@ public sealed partial class Battle
 
 	void Remove( Unit unit )
 	{
+		Evacuate( unit );
 		unit.Health = 0;
 		if ( unit.Locomotor is null ) Paths.Unblock( unit );
 		Removed?.Invoke( unit );

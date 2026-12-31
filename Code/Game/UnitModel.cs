@@ -18,6 +18,8 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 	float speed;
 	bool backwards;
 	int painted;
+	/// <summary>How far it has gone dark for having no power, from 0 to 1.</summary>
+	float darkness;
 
 	BoneCollection.Bone turret;
 	BoneCollection.Bone[] onTurret = [];
@@ -105,6 +107,10 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 		if ( state is not null && renderer.SceneModel.IsValid() ) SetBones( turretAngle, frame );
 		if ( state?.Rises == true && unit.Construction >= 0 ) to.Position += Vector3.Down * unit.Template.Height * (1 - unit.Construction / 100);
 		renderer.WorldTransform = to;
+		if ( unit.IsUnpowered == (darkness >= 1) && darkness is 0 or 1 ) return;
+		// shortcut: the original takes half off each color, this halves it
+		darkness = Math.Clamp( darkness + (unit.IsUnpowered ? Time.Delta : -Time.Delta), 0, 1 );
+		renderer.Tint = Color.Lerp( Color.White, new Color( 0.5f, 0.5f, 0.5f ), darkness );
 	}
 
 	void SetBones( float turretAngle, int frame )

@@ -185,7 +185,7 @@ sealed class Radar( GameFiles files, Battle battle, BattleSounds sounds, BattleG
 		blipFrame = battle.Frame;
 		Array.Clear( blips );
 		// The player's own go on top
-		foreach ( var unit in battle.Units.Where( x => x.Alive && PriorityOf( x ) is not null ).OrderBy( x => x.Team == BattleGame.Player ).ThenBy( PriorityOf ) )
+		foreach ( var unit in battle.Units.Where( x => x.Alive && x.Inside is null && PriorityOf( x ) is not null ).OrderBy( x => x.Team == BattleGame.Player ).ThenBy( PriorityOf ) )
 		{
 			Color32 color = unit.Team == 0 ? Color.White : game.TeamColor( unit.Team );
 			var cell = CellAt( unit.Position );

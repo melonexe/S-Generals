@@ -31,13 +31,14 @@ namespace SGenerals;
 // shortcut: no general's points, menus, chat or beacons, add each with what it belongs to
 sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar radar )
 {
+	const int StructureStop = 11, StructureEvacuate = 12, StructureExits = 10;
 	const int Slots = 14, QueueSlots = 9, UpgradeSlots = 5, FrontLayers = 3, ShortestTip = 102;
 	const float PowerBase = 7, PowerIntervals = 3, YellowRange = 5;
 
 	enum Look { Normal, Grey, Dark }
 
-	/// <summary>Missing marks what the original does here and this version can't yet. Job is only for a place in the queue.</summary>
-	readonly record struct Shown( string Window, CommandButton Button, Look Look, bool IsMissing, Unit.Job Job = null );
+	/// <summary>Missing marks what the original does here and this version can't yet. Job is only for a place in the queue, Soldier for who is inside.</summary>
+	readonly record struct Shown( string Window, CommandButton Button, Look Look, bool IsMissing, Unit.Job Job = null, Unit Soldier = null );
 	readonly List<Shown> shown = new();
 	/// <summary>The small buttons around the bar, by window, with their name in the side's scheme. The order is the original's.</summary>
 	static readonly (string Window, string Scheme)[] smallButtons = [("ButtonIdleWorker", "IdleWorker"), ("ButtonPlaceBeacon", "Beacon"), ("PopupCommunicator", "Buddy"), ("ButtonOptions", "Options"), ("ButtonGeneral", "General")];
@@ -89,13 +90,26 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 			foreach ( var (job, i) in Single.Queue.Take( QueueSlots ).Select( ( x, i ) => (x, i) ) )
 				shown.Add( new( $"ButtonQueue{i + 1:00}", files.Button( job.Upgrade is null ? "Command_CancelUnitCreate" : "Command_CancelUpgradeCreate" ), Look.Normal, false, job ) );
 
+		// One place for each soldier that fits, empty ones too
+		var place = 0;
 		for ( var slot = 1; slot <= Slots; slot++ )
+		{
+			if ( Single is { Template.GarrisonMax: > 0 and var most } holder && CommonButton( slot ) is { Command: "EXIT_CONTAINER" } exit )
+			{
+				var soldier = holder.Garrison.ElementAtOrDefault( place );
+				if ( place++ < most ) shown.Add( new( $"ButtonCommand{slot:00}", exit, soldier is null ? Look.Grey : Look.Normal, false, Soldier: soldier ) );
+				continue;
+			}
 			if ( CommonButton( slot ) is { } button && LookOf( button, out var isMissing ) is { } look ) shown.Add( new( $"ButtonCommand{slot:00}", button, look, isMissing ) );
+		}
 	}
 
 	/// <summary>A group shows the buttons all its units have, apart from attack move, which one of them is enough for.</summary>
 	CommandButton CommonButton( int slot )
 	{
+		// Houses and the like have no buttons of their own
+		if ( Single is { Template: { CommandSet: "", GarrisonMax: > 0 } } )
+			return files.Button( slot switch { <= StructureExits => "Command_StructureExit", StructureStop => "Command_Stop", StructureEvacuate => "Command_Evacuate", _ => "" } );
 		var first = files.ButtonIn( group[0].Template.CommandSet, slot );
 		if ( group.Length == 1 ) return first;
 		var all = group.Select( x => files.ButtonIn( x.Template.CommandSet, slot ) ).ToArray();
@@ -121,6 +135,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 			case "PLAYER_UPGRADE" or "OBJECT_UPGRADE" when files.Upgrades.TryGetValue( button.Upgrade, out var upgrade ) && battle.CanResearch( unit, upgrade ) is var answer and not MakeAnswer.NotFromHere:
 				return answer switch { MakeAnswer.Ok => Look.Normal, MakeAnswer.AlreadyDone or MakeAnswer.Underway => Look.Dark, _ => Look.Grey };
 			case "SELL" or "STOP" or "ATTACK_MOVE": return Look.Normal;
+			case "EVACUATE": return group.Any( x => x.Garrison.Count > 0 ) ? Look.Normal : Look.Grey;
 			case "SET_RALLY_POINT" when unit.Template.Economy.CreatePoint is not null: return Look.Normal;
 			default:
 				isMissing = true;
@@ -160,6 +175,10 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 		}
 		switch ( button.Command )
 		{
+			case "EXIT_CONTAINER": battle.Leave( found.Soldier ); break;
+			case "EVACUATE":
+				foreach ( var unit in group ) battle.Evacuate( unit );
+				break;
 			case "DOZER_CONSTRUCT_CANCEL": battle.Cancel( Single ); break;
 			case "DOZER_CONSTRUCT": game.StartPlacing( group[0], files.Objects[button.Object] ); break;
 			case "UNIT_BUILD": battle.Train( group[0], files.Objects[button.Object] ); break;
@@ -236,7 +255,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 	void DrawButton( Painter ui, Shown item, Vector2 mouse )
 	{
 		var area = Area( item.Window );
-		var image = item.Job is { } job ? job.Upgrade?.Image ?? job.Template.ButtonImage : item.Button.Image;
+		var image = item.Job is { } job ? job.Upgrade?.Image ?? job.Template.ButtonImage : item.Soldier?.Template.ButtonImage ?? item.Button.Image;
 		Image( ui, image, area, item.Look == Look.Grey, item.Look == Look.Dark ? new Color( 0x90 / 255f, 0x90 / 255f, 0x90 / 255f ) : Color.White );
 		if ( item.Window == "ButtonQueue01" ) Clock( ui, area, item.Job.Done );
 

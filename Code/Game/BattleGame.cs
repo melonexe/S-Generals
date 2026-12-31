@@ -53,6 +53,7 @@ public sealed class BattleGame : Component
 	float placeAngle;
 	Vector3? placeAt;
 	bool settingRally, attackMoving;
+	int nextPowerWarning;
 
 	Vector3 focus;
 	const float StartZoom = 450;
@@ -115,6 +116,17 @@ public sealed class BattleGame : Component
 		{
 			if ( unit.Team == Player ) radar.Warn( unit );
 		};
+		battle.PowerChanged += building => sounds.Play( files.CommonSounds.GetValueOrDefault( building.IsUnpowered ? "BuildingDisabled" : "BuildingReenabled" ), building.Team, GroundPoint( building.Position ) );
+		battle.Entered += ( unit, building ) =>
+		{
+			selected.Remove( unit );
+			sounds.Play( building.Template.EnterSound, unit.Team, GroundPoint( building.Position ) );
+		};
+		battle.Left += ( unit, building ) =>
+		{
+			sounds.Play( building.Template.ExitSound, unit.Team, GroundPoint( building.Position ) );
+			if ( views.TryGetValue( unit, out var view ) ) (view.From, view.To) = (GroundPoint( unit.Position ), GroundPoint( unit.Position ));
+		};
 		battle.BlewUp += ( unit, weapon ) =>
 		{
 			sounds.Play( weapon.FireSound, unit.Team, GroundPoint( unit.Position ) );
@@ -127,7 +139,7 @@ public sealed class BattleGame : Component
 		battle.Fired += ( unit, weapon, at ) =>
 		{
 			var from = GroundPoint( unit.Position );
-			tracers.Add( (from + Vector3.Up * unit.Template.Height * 0.8f, GroundPoint( at ) + Vector3.Up * 5, Time.Now + 0.08f) );
+			tracers.Add( (from + Vector3.Up * (unit.Inside ?? unit).Template.Height * 0.8f, GroundPoint( at ) + Vector3.Up * 5, Time.Now + 0.08f) );
 			var delay = weapon.PreAttackDelay / (float)IniFile.FramesPerSecond;
 			sounds.Play( weapon.FireSound, unit.Team, from, delay: delay );
 			sounds.PlayEffect( weapon.FireFX, unit.Team, from, delay );
@@ -265,6 +277,7 @@ public sealed class BattleGame : Component
 		{
 			battle.Step();
 			opponent?.Step();
+			WarnOfLowPower();
 			foreach ( var (unit, view) in views )
 			{
 				(view.From, view.FromAngle) = (view.To, view.ToAngle);
@@ -288,8 +301,18 @@ public sealed class BattleGame : Component
 		foreach ( var tracer in tracers ) DebugOverlay.Line( tracer.From, tracer.To, new Color( 1, 0.85f, 0.4f ) );
 	}
 
+	/// <summary>The side's officer says so every couple of minutes, as in the original.</summary>
+	void WarnOfLowPower()
+	{
+		if ( battle.Frame < nextPowerWarning || battle.HasPower( Player ) ) return;
+		nextPowerWarning = battle.Frame + files.LowPowerWait;
+		sounds.Play( files.LowPowerSpeech, Player, Vector3.Zero );
+	}
+
 	void Show( Unit unit, View view )
 	{
+		view.Object.Enabled = unit.Inside is null;
+		if ( unit.Inside is not null ) return;
 		var position = Vector3.Lerp( view.From, view.To, behind );
 		var angle = view.FromAngle + MathF.IEEERemainder( view.ToAngle - view.FromAngle, MathF.Tau ) * behind;
 		var place = view.Object.WorldTransform.WithRotation( Rotation.FromYaw( angle.RadianToDegree() ) );
@@ -312,12 +335,30 @@ public sealed class BattleGame : Component
 
 		var isSelected = selected.Contains( unit );
 		if ( isSelected || (unit == hovered && unit.Team != 0) ) ShowHealth( unit, position );
+		if ( unit.IsUnpowered ) ShowStopped( unit, position );
+	}
+
+	/// <summary>Where the health bar goes on the screen, or null when it's behind the camera.</summary>
+	Rect? HealthArea( Unit unit, Vector3 position )
+	{
+		var above = Camera.PointToScreenPixels( position + Vector3.Up * (unit.Template.Height + 10), out var isBehind );
+		if ( isBehind || !unit.Alive ) return null;
+		// Wider when closer, as wide as the original's at the height it starts at
+		var width = Math.Clamp( unit.Template.MajorRadius + unit.Template.MinorRadius, 20, 150 ) * 2 * StartZoom / zoom;
+		return new Rect( MathF.Floor( above.x - width * 0.45f ), MathF.Floor( above.y - 1.5f ), width, 3 );
+	}
+
+	/// <summary>Lightning over a building without power.</summary>
+	void ShowStopped( Unit unit, Vector3 position )
+	{
+		if ( files.StoppedIcon.Length == 0 || HealthArea( unit, position ) is not { } bar ) return;
+		if ( files.Picture( files.StoppedIcon[(int)(Time.Now / files.StoppedIconDelay) % files.StoppedIcon.Length] ) is not { } icon ) return;
+		Camera.Hud.DrawTexture( icon, new Rect( bar.Left, bar.Top - icon.Height, icon.Width, icon.Height ) );
 	}
 
 	void ShowHealth( Unit unit, Vector3 position )
 	{
-		var above = Camera.PointToScreenPixels( position + Vector3.Up * (unit.Template.Height + 10), out var isBehind );
-		if ( isBehind || !unit.Alive ) return;
+		if ( HealthArea( unit, position ) is not { } bar ) return;
 		var share = unit.Health / unit.Template.MaxHealth;
 		float red, green, blue = 0;
 		if ( unit.IsUnderConstruction ) (red, green, blue) = (0, share, 1);
@@ -328,12 +369,8 @@ public sealed class BattleGame : Component
 			else if ( share > 0.5f ) (red, green) = (red / 2, (1 + green) / 2);
 		}
 		var outline = unit.IsUnderConstruction ? new Color( 0, share / 2, 0.5f ) : new Color( MathF.Min( 1, 2 - share * 2 ) / 2, MathF.Min( 1, share * 2 ) / 2, 0 );
-		// Wider when closer, as wide as the original's at the height it starts at
-		var width = Math.Clamp( unit.Template.MajorRadius + unit.Template.MinorRadius, 20, 150 ) * 2 * StartZoom / zoom;
-		var left = MathF.Floor( above.x - width * 0.45f );
-		var top = MathF.Floor( above.y - 1.5f );
-		Camera.Hud.DrawRect( new Rect( left, top, width, 3 ), outline );
-		Camera.Hud.DrawRect( new Rect( left + 1, top + 1, (width - 2) * share, 1 ), new Color( red, green, blue ) );
+		Camera.Hud.DrawRect( bar, outline );
+		Camera.Hud.DrawRect( new Rect( bar.Left + 1, bar.Top + 1, (bar.Width - 2) * share, 1 ), new Color( red, green, blue ) );
 	}
 
 	/// <summary>Text in the original's size, with its shadow one pixel off.</summary>
@@ -400,7 +437,7 @@ public sealed class BattleGame : Component
 			if ( !Input.Down( "attack1" ) )
 			{
 				dragStart = null;
-				Select( dragged ? battle.Units.Where( x => x.Team == Player && !x.IsStructure && box.IsInside( OnScreen( x ) ) ) : new[] { UnitAt( mouse ) }.Where( x => x is { Team: Player, IsSold: false } ) );
+				Select( dragged ? battle.Units.Where( x => x.Team == Player && !x.IsStructure && x.Inside is null && box.IsInside( OnScreen( x ) ) ) : new[] { UnitAt( mouse ) }.Where( x => x is { Team: Player, IsSold: false } ) );
 			}
 		}
 
@@ -442,6 +479,11 @@ public sealed class BattleGame : Component
 	{
 		var trucks = selected.Count( x => battle.Haul( x, target ) );
 		if ( trucks > 0 ) Say( "VoiceSupply" );
+		if ( selected.Where( x => battle.Enter( x, target ) ).ToArray() is { Length: > 0 } entering )
+		{
+			sounds.PlayOwn( entering[0], "VoiceGarrison", GroundPoint( entering[0].Position ) );
+			return true;
+		}
 		if ( target.Team == Player )
 		{
 			// Only one dozer can work on a building
@@ -451,7 +493,7 @@ public sealed class BattleGame : Component
 		}
 		if ( target.Template.Economy.IsSupplySource ) return trucks > 0;
 
-		var fighters = selected.Where( x => x.Guns.Length > 0 ).ToArray();
+		var fighters = selected.Where( x => x.Guns.Length > 0 || x.Garrison.Count > 0 ).ToArray();
 		foreach ( var unit in fighters ) battle.Attack( unit, target );
 		if ( fighters.Length > 0 ) Say( "VoiceAttack" );
 		return fighters.Length > 0;
@@ -592,7 +634,7 @@ public sealed class BattleGame : Component
 		return isBehind ? new Vector2( -1000, -1000 ) : point;
 	}
 
-	Unit UnitAt( Vector2 pixel ) => battle.Units.Select( x => (Unit: x, Distance: OnScreen( x ).Distance( pixel )) )
+	Unit UnitAt( Vector2 pixel ) => battle.Units.Where( x => x.Inside is null ).Select( x => (Unit: x, Distance: OnScreen( x ).Distance( pixel )) )
 		.Where( x => x.Distance < MathF.Max( 14, x.Unit.Radius * Screen.Height / zoom ) )
 		.OrderBy( x => x.Distance ).FirstOrDefault().Unit;
 

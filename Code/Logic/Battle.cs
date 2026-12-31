@@ -147,6 +147,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 
 	void Go( Unit unit, Vector2 goal )
 	{
+		if ( unit.Inside is not null ) return;
 		var wasMoving = unit.Path.Count > 0;
 		unit.Path = unit.Locomotor is null ? new() : Paths.Find( unit.Position, goal );
 		if ( !wasMoving && unit.Path.Count > 0 ) SetOff?.Invoke( unit );
@@ -164,7 +165,8 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 
 	public void Attack( Unit unit, Unit target )
 	{
-		if ( unit == target || !target.Alive ) return;
+		foreach ( var soldier in unit.Garrison ) Attack( soldier, target );
+		if ( unit == target || !target.Alive || target.Inside is not null ) return;
 		Stop( unit );
 		(unit.Target, unit.Chase) = (target, true);
 		unit.NextPathFrame = 0;
@@ -172,6 +174,8 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 
 	public void Stop( Unit unit )
 	{
+		foreach ( var soldier in unit.Garrison ) Stop( soldier );
+		unit.Entering = null;
 		(unit.Target, unit.Chase) = (null, false);
 		unit.Advance = null;
 		(unit.Work, unit.IsWorking, unit.Hauling, unit.Dock) = (null, false, false, null);
@@ -181,6 +185,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	public void Step()
 	{
 		Frame++;
+		CheckPower();
 		// A copy, because buildings and trucks add and remove units
 		foreach ( var unit in Units.ToArray() )
 		{
@@ -189,6 +194,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			CheckSpin( unit );
 			Fight( unit );
 			Drive( unit );
+			DoEnter( unit );
 			DoWork( unit );
 			DoHaul( unit );
 			DoTrain( unit );
@@ -205,8 +211,8 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	{
 		unit.Firing = null;
 		if ( unit.Guns.Length == 0 || !unit.IsReady ) return;
-		if ( unit.Template.KindOf.Contains( "POWERED" ) && !HasPower( unit.Team ) ) return;
-		if ( unit.Target is { Alive: false } )
+		if ( unit.IsUnpowered ) return;
+		if ( unit.Target is { Alive: false } or { Inside: not null } )
 		{
 			// Something shot at on the way is no reason to stop
 			if ( unit.Chase ) Stop( unit );
@@ -234,12 +240,13 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			return;
 		}
 
-		var distance = Gap( unit, target );
-		var inRange = distance <= gun.Template.AttackRange - RangeMargin;
+		var distance = GapFrom( unit, target );
+		var inRange = distance <= RangeOf( unit, gun.Template ) - RangeMargin;
 		if ( inRange && distance < gun.Template.MinimumAttackRange - RangeMargin ) return;
 
 		if ( !inRange )
 		{
+			if ( unit.Inside is not null ) (unit.Target, unit.Chase) = (null, false);
 			if ( !unit.Chase || unit.Locomotor is null ) return;
 			if ( Frame < unit.NextPathFrame ) return;
 			Go( unit, target.Position );
@@ -321,11 +328,12 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		var radius = MathF.Max( weapon.PrimaryDamageRadius, weapon.SecondaryDamageRadius );
 		if ( radius <= 0 )
 		{
-			if ( shot.Target is not null ) Hurt( shot.Target, weapon.PrimaryDamage * shot.DamageShare, weapon, shot.Shooter );
+			if ( shot.Target is { Inside: null } ) Hurt( shot.Target, weapon.PrimaryDamage * shot.DamageShare, weapon, shot.Shooter );
 			return;
 		}
 
-		foreach ( var victim in Units )
+		// A copy, because soldiers come out of a building that falls
+		foreach ( var victim in Units.Where( x => x.Inside is null ).ToArray() )
 		{
 			var distance = MathF.Max( 0, Vector2.Distance( position, victim.Position ) - victim.Radius );
 			if ( distance > radius ) continue;
@@ -345,10 +353,15 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		damage = unit.Armor?.Adjust( weapon.DamageType, damage ) ?? damage;
 		unit.Health -= damage;
 		if ( damage > 0 && attacker.Team != unit.Team ) Attacked?.Invoke( unit );
-		if ( unit.Alive ) return;
+		if ( unit.Alive )
+		{
+			if ( unit.Garrison.Count > 0 && IsTooDamaged( unit ) ) Evacuate( unit );
+			return;
+		}
 		if ( unit.Locomotor is null ) Paths.Unblock( unit );
 		foreach ( var job in unit.Queue ) Pay( unit.Team, job.Cost );
 		unit.Queue.Clear();
+		Evacuate( unit );
 		BlowUp( unit, weapon.DeathType );
 		Died?.Invoke( unit, weapon.DeathType );
 	}
@@ -357,9 +370,10 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	Unit FindTarget( Unit unit )
 	{
 		if ( unit.Team == 0 ) return null;
-		return Units.Where( x => x.Alive && x.Team != 0 && x.Team != unit.Team )
-			.Select( x => (Unit: x, Distance: Gap( unit, x )) )
-			.Where( x => x.Distance <= unit.Template.VisionRange && BestGun( unit, x.Unit ) is { } gun && x.Distance <= gun.Template.AttackRange - RangeMargin )
+		var sight = unit.Template.VisionRange + (unit.Inside?.Radius ?? 0);
+		return Units.Where( x => x.Alive && x.Inside is null && x.Team != 0 && x.Team != unit.Team )
+			.Select( x => (Unit: x, Distance: GapFrom( unit, x )) )
+			.Where( x => x.Distance <= sight && BestGun( unit, x.Unit ) is { } gun && x.Distance <= RangeOf( unit, gun.Template ) - RangeMargin )
 			.OrderBy( x => x.Distance ).FirstOrDefault().Unit;
 	}
 
@@ -380,7 +394,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	// shortcut: every ground unit uses the walking rules, add wheels and treads when their handling should differ
 	void Drive( Unit unit )
 	{
-		if ( unit.Locomotor is not { } locomotor ) return;
+		if ( unit.Locomotor is not { } locomotor || unit.Inside is not null ) return;
 
 		var goalSpeed = 0f;
 		if ( unit.Path.Count > 0 )
@@ -438,7 +452,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			for ( var j = i + 1; j < Units.Count; j++ )
 			{
 				Unit a = Units[i], b = Units[j];
-				if ( !a.Alive || !b.Alive || a.Locomotor is null || b.Locomotor is null ) continue;
+				if ( !a.Alive || !b.Alive || a.Locomotor is null || b.Locomotor is null || a.Inside is not null || b.Inside is not null ) continue;
 
 				var offset = b.Position - a.Position;
 				var overlap = (a.Radius + b.Radius) * 0.8f - offset.Length();

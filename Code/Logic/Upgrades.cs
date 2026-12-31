@@ -46,6 +46,7 @@ public sealed partial class Unit
 	internal IEnumerable<string> WeaponConditions()
 	{
 		if ( HasWeaponBonus ) yield return "PLAYER_UPGRADE";
+		if ( Inside is not null ) yield return "GARRISONED";
 		if ( InHorde ) yield return "HORDE";
 		if ( HasNationalism && (!InHorde || Template.Horde.AllowsNationalism) ) yield return UpgradedHorde;
 		if ( Spin is not null ) yield return Spin;
@@ -143,7 +144,7 @@ public sealed partial class Battle
 	void CheckHorde( Unit unit )
 	{
 		if ( unit.Template.Horde is not { } horde || (Frame + unit.Id) % horde.CheckEvery != 0 ) return;
-		var near = Owned( unit.Team ).Where( x => x != unit && x.Template.Horde is not null && (!horde.SameKindOnly || x.Template == unit.Template)
+		var near = Owned( unit.Team ).Where( x => x != unit && x.Inside is null && unit.Inside is null && x.Template.Horde is not null && (!horde.SameKindOnly || x.Template == unit.Template)
 			&& horde.KindOf.All( x.Template.KindOf.Contains ) && Gap( unit, x ) <= horde.Radius ).ToArray();
 		unit.IsHordeCore = near.Length >= horde.Count - 1;
 		unit.InHorde = unit.IsHordeCore || near.Any( x => x.IsHordeCore && Vector2.Distance( x.Position, unit.Position ) <= horde.EdgeRadius );

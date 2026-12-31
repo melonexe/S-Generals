@@ -65,6 +65,9 @@ public sealed class ObjectTemplate
 	public Dictionary<string, string> Sounds = new( StringComparer.OrdinalIgnoreCase );
 	public List<Death> Deaths = new();
 	public List<UpgradeEffect> Upgrades = new();
+	/// <summary>How many soldiers fit inside, and the sounds they make going in and out.</summary>
+	public int GarrisonMax;
+	public string EnterSound, ExitSound;
 	/// <summary>Null when it can't form one.</summary>
 	public Horde Horde;
 
@@ -113,7 +116,7 @@ public sealed class ObjectTemplate
 		WeaponSets = new( WeaponSets ),
 		ArmorSets = new( ArmorSets ),
 		Sounds = new( Sounds, Sounds.Comparer ),
-		Deaths = new( Deaths ), Upgrades = new( Upgrades ), Horde = Horde
+		Deaths = new( Deaths ), Upgrades = new( Upgrades ), Horde = Horde, GarrisonMax = GarrisonMax, EnterSound = EnterSound, ExitSound = ExitSound
 	};
 
 	void Read( IniFile.Block block )
@@ -187,6 +190,7 @@ public sealed class ObjectTemplate
 					Economy.Read( child );
 					if ( UpgradeEffect.Read( child ) is { } effect ) Upgrades.Add( effect );
 					if ( child.Name == "HordeUpdate" ) Horde = Horde.Read( child );
+					if ( child.Name == "GarrisonContain" ) ReadGarrison( child );
 					if ( Death.Read( child ) is { } death )
 					{
 						if ( !ownDeaths ) Deaths.Clear();
@@ -222,6 +226,19 @@ public sealed class ObjectTemplate
 				values[field.Values.Length > 1 ? field.Text : valueField] = field.Values[^1];
 		}
 		return new Set( conditions, values );
+	}
+
+	void ReadGarrison( IniFile.Block module )
+	{
+		foreach ( var field in module.Fields )
+		{
+			switch ( field.Name.ToLowerInvariant() )
+			{
+				case "containmax": GarrisonMax = field.Integer; break;
+				case "entersound": EnterSound = field.Text; break;
+				case "exitsound": ExitSound = field.Text; break;
+			}
+		}
 	}
 
 	void ReadTurret( IniFile.Block turret )
