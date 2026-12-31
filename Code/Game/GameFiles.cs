@@ -23,6 +23,16 @@ public sealed class GameFiles
 	public Dictionary<string, string[]> Effects = new();
 	readonly Dictionary<string, string> soundPaths = new();
 
+	public GameRules Rules = new();
+	readonly Dictionary<string, string> texts = new( StringComparer.OrdinalIgnoreCase );
+	Dictionary<string, CommandButton> buttons = new();
+	Dictionary<string, Dictionary<int, string>> commandSets = new();
+	readonly Dictionary<string, InterfaceImage> images = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, Texture> pictures = new();
+	readonly Dictionary<string, string> texturePaths = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>Command set name to what its buttons can make.</summary>
+	public Dictionary<string, HashSet<string>> Makes = new();
+
 	/// <summary>Terrain name to its texture file. Empty on the test field.</summary>
 	public Dictionary<string, string> TerrainTextures = new();
 	public bool IsTestField;
@@ -70,6 +80,20 @@ public sealed class GameFiles
 		foreach ( var sound in mount.GetAll( ResourceType.Sound ).OrderBy( x => x.RelativePath.Count( c => c == '/' ) ) )
 			files.soundPaths[System.IO.Path.GetFileNameWithoutExtension( sound.Name )] = sound.Path;
 
+		files.Rules = GameRules.Read( await Text( "data/ini/default/gamedata.ini" ), await Text( "data/ini/gamedata.ini" ) );
+		files.buttons = CommandButton.ReadAll( await Text( "data/ini/default/commandbutton.ini" ) + "\n" + await Text( "data/ini/commandbutton.ini" ) );
+		files.commandSets = CommandButton.ReadSets( await Text( "data/ini/commandset.ini" ) );
+		files.Makes = files.commandSets.ToDictionary( x => x.Key, x => x.Value.Values.Select( name => files.buttons.GetValueOrDefault( name ) )
+			.Where( button => button?.Command is "UNIT_BUILD" or "DOZER_CONSTRUCT" ).Select( button => button.Object ).ToHashSet( StringComparer.OrdinalIgnoreCase ), StringComparer.OrdinalIgnoreCase );
+		foreach ( var file in mount.GetAll( ResourceType.Text ).Where( x => x.RelativePath.StartsWith( "data/ini/mappedimages/" ) ) )
+			InterfaceImage.ReadAll( await file.GetOrCreate() as string, files.images );
+		// The text is in a folder named after the install's language
+		foreach ( var file in mount.GetAll( ResourceType.Binary ).Where( x => x.RelativePath.EndsWith( "/generals.csf" ) ) )
+			foreach ( var (label, words) in GameText.Read( await file.GetOrCreate() as byte[] ) ) files.texts[label] = words;
+		// Last wins: the language's folder over the shared one, which has older pictures, and .dds over .tga
+		foreach ( var file in mount.GetAll( ResourceType.Texture ).OrderBy( x => !x.RelativePath.StartsWith( "art/textures/" ) ).ThenBy( x => x.RelativePath.Contains( ".dds" ) ) )
+			files.texturePaths[System.IO.Path.GetFileName( file.RelativePath ).Split( '.' )[0]] = file.Path;
+
 		var bytes = await Load<byte[]>( $"maps/{map}/{map}.map" ) ?? throw new System.IO.FileNotFoundException( $"The game has no map called {map}" );
 		files.Map = new MapFile( bytes );
 		return files;
@@ -77,6 +101,24 @@ public sealed class GameFiles
 
 	public Texture TerrainTexture( string name )
 		=> TerrainTextures.TryGetValue( name, out var file ) ? Texture.Load( $"mount://{Mount}/art/terrain/{file.ToLowerInvariant()}.vtex" ) : null;
+
+	public CommandButton ButtonIn( string set, int slot ) => buttons.GetValueOrDefault( commandSets.GetValueOrDefault( set ?? "" )?.GetValueOrDefault( slot ) ?? "" );
+
+	/// <summary>The game's text for a label. "&" marks a letter as its key, which isn't shown.</summary>
+	public string Words( string label ) => texts.TryGetValue( label ?? "", out var words ) ? words.Replace( "&", "" ) : label ?? "";
+	public string NameOf( ObjectTemplate template ) => template.DisplayName == "" ? template.Name : Words( template.DisplayName );
+
+	/// <summary>A picture from the interface, or null.</summary>
+	public Texture Picture( string name )
+	{
+		if ( string.IsNullOrEmpty( name ) ) return null;
+		if ( pictures.TryGetValue( name, out var known ) ) return known;
+		if ( !images.TryGetValue( name, out var image ) || !texturePaths.TryGetValue( image.Texture.Split( '.' )[0], out var path ) ) return pictures[name] = null;
+
+		using var whole = Texture.Load( path )?.GetBitmap( 0 );
+		using var part = whole?.Crop( new Rect( image.Left, image.Top, image.Right - image.Left, image.Bottom - image.Top ) );
+		return pictures[name] = part?.ToTexture( false );
+	}
 
 	/// <summary>Null when the game has no such file, which a few of its sounds name.</summary>
 	public SoundFile SoundFile( string name ) => soundPaths.TryGetValue( name, out var path ) ? Sandbox.SoundFile.Load( path ) : null;

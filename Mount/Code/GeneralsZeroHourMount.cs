@@ -41,7 +41,7 @@ public sealed class GeneralsZeroHourMount : BaseGameMount
 				context.Add( ResourceType.Texture, path, new ArchiveTexture( path ) );
 			else if ( path.EndsWith( ".ini" ) )
 				context.Add( ResourceType.Text, path, new ArchiveData( path ) );
-			else if ( path.EndsWith( ".map" ) )
+			else if ( path.EndsWith( ".map" ) || path.EndsWith( ".csf" ) )
 				context.Add( ResourceType.Binary, path, new ArchiveData( path ) );
 			else if ( path.StartsWith( "data/audio/sounds/" ) && path.EndsWith( ".wav" ) )
 				context.Add( ResourceType.Sound, path, new ArchiveSound( path ) );

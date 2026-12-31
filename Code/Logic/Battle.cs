@@ -28,7 +28,7 @@ namespace SGenerals.Logic;
 // Inside the namespace, or s&box's own Vector2 would be used instead
 using System.Numerics;
 
-public sealed class Unit
+public sealed partial class Unit
 {
 	public sealed class Gun( WeaponTemplate template, char slot )
 	{
@@ -65,6 +65,10 @@ public sealed class Unit
 	/// <summary>What the unit is doing, in the words the original's object files pick models and animations by.</summary>
 	public IEnumerable<string> Conditions( int frame )
 	{
+		foreach ( var condition in BaseConditions( frame ) ) yield return condition;
+		// Unfinished buildings have no damaged look
+		if ( IsUnderConstruction && Alive ) yield break;
+
 		var health = Health / Template.MaxHealth;
 		if ( !Alive ) yield return Locomotor is null ? "RUBBLE" : "DYING";
 		else if ( health <= 0.1f ) yield return "REALLYDAMAGED";
@@ -85,7 +89,7 @@ public sealed class Unit
 
 /// <summary>The rules of a battle, stepped 30 times a second. Knows nothing about s&box.</summary>
 // shortcut: ground units only, and no veterancy, upgrades, fog of war or bonuses, add each with its feature
-public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weapons, Dictionary<string, ArmorTemplate> armors, Dictionary<string, LocomotorTemplate> locomotors, int seed = 1 )
+public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTemplate> weapons, Dictionary<string, ArmorTemplate> armors, Dictionary<string, LocomotorTemplate> locomotors, int seed = 1 )
 {
 	/// <summary>Range is a quarter of a cell short so units don't stop right at its edge.</summary>
 	const float RangeMargin = MapFile.CellSize / 4;
@@ -108,7 +112,9 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 	readonly Random random = new( seed );
 	int nextId = 1;
 
-	public Unit Add( ObjectTemplate template, int team, Vector2 position, float angle = 0 )
+	public Unit Add( ObjectTemplate template, int team, Vector2 position, float angle = 0 ) => Create( template, team, position, angle, 100 );
+
+	Unit Create( ObjectTemplate template, int team, Vector2 position, float angle, float construction )
 	{
 		var locomotor = template.Locomotors.GetValueOrDefault( "SET_NORMAL" )?.FirstOrDefault() ?? "";
 		var guns = new[] { "PRIMARY", "SECONDARY", "TERTIARY" }
@@ -119,26 +125,36 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 		var unit = new Unit
 		{
 			Id = nextId++, Team = team, Template = template, Position = position, Angle = angle,
-			Health = MathF.Max( template.MaxHealth, 1 ),
+			Construction = construction,
+			Health = construction < 100 ? 1 : MathF.Max( template.MaxHealth, 1 ),
+			Boxes = template.Economy.StartingBoxes,
 			Locomotor = locomotors.GetValueOrDefault( locomotor ),
 			Armor = armors.GetValueOrDefault( template.Armor ?? "" ),
 			Guns = guns.ToArray()
 		};
 		Units.Add( unit );
 		if ( unit.Locomotor is null ) Paths.Block( unit );
+		Added?.Invoke( unit );
 		return unit;
 	}
 
 	public void Move( Unit unit, Vector2 goal )
 	{
-		(unit.Target, unit.Chase) = (null, false);
+		Stop( unit );
+		Go( unit, goal );
+	}
+
+	void Go( Unit unit, Vector2 goal )
+	{
+		var wasMoving = unit.Path.Count > 0;
 		unit.Path = unit.Locomotor is null ? new() : Paths.Find( unit.Position, goal );
-		if ( unit.Path.Count > 0 ) SetOff?.Invoke( unit );
+		if ( !wasMoving && unit.Path.Count > 0 ) SetOff?.Invoke( unit );
 	}
 
 	public void Attack( Unit unit, Unit target )
 	{
 		if ( unit == target || !target.Alive ) return;
+		Stop( unit );
 		(unit.Target, unit.Chase) = (target, true);
 		unit.NextPathFrame = 0;
 	}
@@ -146,17 +162,23 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 	public void Stop( Unit unit )
 	{
 		(unit.Target, unit.Chase) = (null, false);
+		(unit.Work, unit.IsWorking, unit.Hauling, unit.Dock) = (null, false, false, null);
 		unit.Path.Clear();
 	}
 
 	public void Step()
 	{
 		Frame++;
-		foreach ( var unit in Units )
+		// A copy, because buildings and trucks add and remove units
+		foreach ( var unit in Units.ToArray() )
 		{
 			if ( !unit.Alive ) continue;
 			Fight( unit );
 			Drive( unit );
+			DoWork( unit );
+			DoHaul( unit );
+			DoTrain( unit );
+			DoSell( unit );
 		}
 		Separate();
 
@@ -168,7 +190,8 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 	void Fight( Unit unit )
 	{
 		unit.Firing = null;
-		if ( unit.Guns.Length == 0 ) return;
+		if ( unit.Guns.Length == 0 || !unit.IsReady ) return;
+		if ( unit.Template.KindOf.Contains( "POWERED" ) && !HasPower( unit.Team ) ) return;
 		if ( unit.Target is { Alive: false } ) Stop( unit );
 
 		if ( unit.Target is null || !unit.Chase )
@@ -191,9 +214,7 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 		{
 			if ( !unit.Chase || unit.Locomotor is null ) return;
 			if ( Frame < unit.NextPathFrame ) return;
-			var wasMoving = unit.Path.Count > 0;
-			unit.Path = Paths.Find( unit.Position, target.Position );
-			if ( !wasMoving && unit.Path.Count > 0 ) SetOff?.Invoke( unit );
+			Go( unit, target.Position );
 			unit.NextPathFrame = Frame + IniFile.FramesPerSecond;
 			return;
 		}

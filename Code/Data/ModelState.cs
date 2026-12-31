@@ -43,6 +43,8 @@ public sealed class ModelState
 	/// <summary>One is picked at random. Idle ones are picked again each time one ends.</summary>
 	public List<Animation> Animations = new();
 	public bool IsIdle, RandomStart, Restarts;
+	/// <summary>Rises out of the ground as it is built.</summary>
+	public bool Rises;
 
 	bool ownAnimations;
 
@@ -94,7 +96,7 @@ public sealed class ModelState
 	ModelState Copy() => new()
 	{
 		Model = Model, Turret = Turret, TurretPitch = TurretPitch, TurretArtAngle = TurretArtAngle, Mode = Mode,
-		MinSpeed = MinSpeed, MaxSpeed = MaxSpeed, IsIdle = IsIdle, RandomStart = RandomStart, Restarts = Restarts,
+		MinSpeed = MinSpeed, MaxSpeed = MaxSpeed, IsIdle = IsIdle, RandomStart = RandomStart, Restarts = Restarts, Rises = Rises,
 		Animations = new( Animations ), MuzzleFlashes = new( MuzzleFlashes, MuzzleFlashes.Comparer )
 	};
 
@@ -114,6 +116,7 @@ public sealed class ModelState
 				case "flags":
 					RandomStart = field.Values.Contains( "RANDOMSTART", StringComparer.OrdinalIgnoreCase );
 					Restarts = field.Values.Contains( "RESTART_ANIM_WHEN_COMPLETE", StringComparer.OrdinalIgnoreCase );
+					Rises = field.Values.Contains( "ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT", StringComparer.OrdinalIgnoreCase );
 					break;
 				case "animation" or "idleanimation":
 					// The first animation a state lists replaces the ones from the default state

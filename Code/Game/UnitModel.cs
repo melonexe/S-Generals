@@ -33,6 +33,7 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 		{
 			if ( state?.Model != next.Model && files.ModelOf( next.Model ) is { } model ) renderer.Model = model;
 			state = next;
+			renderer.Enabled = state.Model != "";
 			FindBones();
 			Play();
 		}
@@ -87,6 +88,7 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 	public void Show( Transform to, float turretAngle, int frame )
 	{
 		if ( state is not null && renderer.SceneModel.IsValid() ) SetBones( turretAngle, frame );
+		if ( state?.Rises == true && unit.Construction >= 0 ) to.Position += Vector3.Down * unit.Template.Height * (1 - unit.Construction / 100);
 		renderer.WorldTransform = to;
 	}
 

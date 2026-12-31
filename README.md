@@ -2,7 +2,7 @@
 
 An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hour* from your own copy of the game, with the aim of making it playable in s&box. The code is ported to C# from the source EA released under the GPL.
 
-**This is an early slice, not the full game.** You can move a few units and fight, with no bases, building or opponent AI. It has been run in the s&box editor with the original's units on one of its maps, Alpine Assault.
+**This is an early slice, not the full game.** You play China, starting with a command centre and a dozer: build a base, gather supplies, train units and fight an American squad that only defends itself. It has been run in the s&box editor on one of the original's maps, Alpine Assault. The aim is to match the original piece by piece; the lists below say how far that is.
 
 ## What works
 
@@ -16,14 +16,34 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Unit animation and turning turrets | Works in s&box for the Crusader, Battlemaster, Ranger and Red Guard; other units not tried there |
 | Muzzle flashes | Hidden between shots; the moment of the flash has not been looked at on screen yet |
 | Weapon, explosion, engine, voice and death sounds | Play in s&box for the same four units; the levels haven't been compared with the original by ear |
-| Music, blended terrain, team colours, water, aircraft, bases | Not started |
+| Money, power, build times and what unlocks what | Tested with the original's data outside s&box, and in s&box |
+| Building with a dozer, repairing, cancelling and selling | Tested outside s&box; building and selling also in s&box |
+| Supply trucks | Tested outside s&box, and seen working in s&box; they load beside a building instead of driving into it, so trips are a little shorter than the original's |
+| Training units, the queue and rally points | Tested outside s&box, and in s&box for China's barracks and war factory |
+| Command bar with the original's pictures, names and descriptions | Works in s&box; pressed from a script, not yet with a real mouse |
+
+## What's missing
+
+- An opponent that builds and attacks, winning and losing, and a choice of side, map and difficulty
+- America's and the GLA's economies: aircraft, Chinooks, workers, tunnels and the black market
+- Upgrades, experience, generals' points and special powers
+- Aircraft, transports, garrisons, capturing buildings, stealth, mines and crushing
+- Fog of war and the radar
+- Terrain blending, water, bridges, roads, team colours, particle effects and the original's interface frame
+- Music, the announcer and looping sounds
+- Campaigns, Generals Challenge, saving and multiplayer
 
 ## Trying it
 
 Open the project in s&box and press Play. Without Zero Hour on Steam you get a small test field with made-up units, which uses nothing from the original game.
 
-- Left click or drag: select your blue units
+- Left click or drag: select your units, or click a building
 - Right click: move, or attack what you clicked
+- With a dozer, right click a damaged or unfinished building to work on it
+- With a supply truck, right click supplies or a supply centre
+- With a building, right click the ground to set where its new units gather
+- Command bar: click a button to build or train, and click something in the queue to cancel it
+- Placing a building: click to put it down, drag before letting go to turn it, right click to stop
 - W, A, S, D: move the camera
 - Mouse wheel: zoom
 

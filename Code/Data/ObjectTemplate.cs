@@ -35,7 +35,16 @@ public sealed class ObjectTemplate
 	public HashSet<string> KindOf = new( StringComparer.OrdinalIgnoreCase );
 	public float VisionRange, MaxHealth, Scale = 1, MajorRadius = 1, MinorRadius = 1, Height = 1, TurretTurnRate;
 	public bool HasTurret;
-	public int BuildCost;
+	public int BuildCost, BuildFrames, RefundValue, EnergyProduction, MaxCount;
+	/// <summary>Radians.</summary>
+	public float PlacementAngle;
+	public string DisplayName = "", CommandSet = "", ButtonImage = "";
+
+	/// <summary>What the player must own first. Any one name in a row will do.</summary>
+	public List<string[]> Prerequisites = new();
+	/// <summary>Some objects also need a general's promotion, which nobody can earn yet.</summary>
+	public bool NeedsScience;
+	public Economy Economy = new();
 
 	/// <summary>Set name, such as SET_NORMAL, to the locomotors in it.</summary>
 	public Dictionary<string, string[]> Locomotors = new( StringComparer.OrdinalIgnoreCase );
@@ -52,7 +61,7 @@ public sealed class ObjectTemplate
 	public Dictionary<string, string> Sounds = new( StringComparer.OrdinalIgnoreCase );
 	public List<Death> Deaths = new();
 
-	bool ownWeapons, ownArmor, ownModel, ownDeaths;
+	bool ownWeapons, ownArmor, ownModel, ownDeaths, ownPrerequisites;
 
 	public ModelState StateFor( IEnumerable<string> conditions ) => ModelState.Best( States, conditions.Where( x => !ignored.Contains( x ) ).ToHashSet() );
 
@@ -86,7 +95,9 @@ public sealed class ObjectTemplate
 	ObjectTemplate Copy() => new()
 	{
 		Side = Side, Model = Model, Geometry = Geometry,
-		VisionRange = VisionRange, MaxHealth = MaxHealth, Scale = Scale, BuildCost = BuildCost,
+		VisionRange = VisionRange, MaxHealth = MaxHealth, Scale = Scale, BuildCost = BuildCost, BuildFrames = BuildFrames, RefundValue = RefundValue,
+		EnergyProduction = EnergyProduction, MaxCount = MaxCount, PlacementAngle = PlacementAngle, DisplayName = DisplayName, CommandSet = CommandSet,
+		ButtonImage = ButtonImage, Prerequisites = Prerequisites, NeedsScience = NeedsScience, Economy = Economy.Copy(),
 		MajorRadius = MajorRadius, MinorRadius = MinorRadius, Height = Height,
 		HasTurret = HasTurret, TurretTurnRate = TurretTurnRate, States = States, ignored = ignored,
 		KindOf = new( KindOf, KindOf.Comparer ),
@@ -107,6 +118,15 @@ public sealed class ObjectTemplate
 				case "kindof": ReadKindOf( field.Values ); break;
 				case "visionrange": VisionRange = field.Number; break;
 				case "buildcost": BuildCost = field.Integer; break;
+				case "buildtime": BuildFrames = (int)(field.Number * IniFile.FramesPerSecond); break;
+				case "refundvalue": RefundValue = field.Integer; break;
+				case "energyproduction": EnergyProduction = field.Integer; break;
+				// The other value is a word that leaves the limit to the superweapon setting
+				case "maxsimultaneousoftype": MaxCount = char.IsAsciiDigit( field.Text[0] ) ? field.Integer : 0; break;
+				case "placementviewangle": PlacementAngle = field.Radians; break;
+				case "displayname": DisplayName = field.Text; break;
+				case "commandset": CommandSet = field.Values.FirstOrDefault( "" ); break;
+				case "buttonimage": ButtonImage = field.Values.FirstOrDefault( "" ); break;
 				case "scale": Scale = field.Number; break;
 				case "geometry": Geometry = field.Text.ToUpperInvariant(); break;
 				case "geometrymajorradius": MajorRadius = field.Number; break;
@@ -132,6 +152,15 @@ public sealed class ObjectTemplate
 					ownArmor = true;
 					ArmorSets.Add( ReadSet( child, "Armor" ) );
 					break;
+				case "prerequisites":
+					if ( !ownPrerequisites ) (Prerequisites, NeedsScience) = (new(), false);
+					ownPrerequisites = true;
+					Prerequisites.AddRange( child.Fields.Where( x => x.Name.Equals( "Object", StringComparison.OrdinalIgnoreCase ) ).Select( x => x.Values ) );
+					NeedsScience |= child.Fields.Any( x => x.Name.Equals( "Science", StringComparison.OrdinalIgnoreCase ) );
+					break;
+				case "unitspecificsounds":
+					foreach ( var field in child.Fields.Where( x => x.Values.Length > 0 ) ) Sounds[field.Name] = field.Text;
+					break;
 				case "body":
 					foreach ( var field in child.Fields )
 						if ( field.Name.Equals( "MaxHealth", StringComparison.OrdinalIgnoreCase ) ) MaxHealth = field.Number;
@@ -144,6 +173,7 @@ public sealed class ObjectTemplate
 					ignored = child.Fields.Where( x => x.Name.Equals( "IgnoreConditionStates", StringComparison.OrdinalIgnoreCase ) ).SelectMany( x => x.Values ).Select( x => x.ToUpperInvariant() ).ToHashSet();
 					break;
 				case "behavior":
+					Economy.Read( child );
 					if ( Death.Read( child ) is { } death )
 					{
 						if ( !ownDeaths ) Deaths.Clear();

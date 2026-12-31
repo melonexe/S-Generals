@@ -13,6 +13,7 @@ public sealed class PathFinder
 {
 	readonly int width, height;
 	readonly byte[] blocked;
+	readonly bool[] cliffs;
 	readonly float[] cost;
 	readonly int[] from, visit;
 	int search;
@@ -24,11 +25,15 @@ public sealed class PathFinder
 		if ( width <= 0 || height <= 0 ) throw new ArgumentException( "The map has no playable area" );
 
 		blocked = new byte[width * height];
+		cliffs = new bool[blocked.Length];
 		cost = new float[blocked.Length];
 		from = new int[blocked.Length];
 		visit = new int[blocked.Length];
 		for ( var i = 0; i < blocked.Length; i++ )
-			blocked[i] = (byte)(map.Cliffs[(i / width + map.Border) * map.Width + i % width + map.Border] ? 1 : 0);
+		{
+			cliffs[i] = map.Cliffs[(i / width + map.Border) * map.Width + i % width + map.Border];
+			blocked[i] = (byte)(cliffs[i] ? 1 : 0);
+		}
 	}
 
 	public void Block( Unit building ) => Mark( building, 1 );
@@ -50,6 +55,9 @@ public sealed class PathFinder
 			blocked[i] = (byte)(blocked[i] + change);
 		}
 	}
+
+	/// <summary>True on ground nothing can stand on, whatever has been built.</summary>
+	public bool IsCliff( Vector2 position ) => Cell( position ) is not (>= 0 and var cell) || cliffs[cell];
 	public bool IsOpen( Vector2 position ) => Cell( position ) is >= 0 and var cell && blocked[cell] == 0;
 
 	/// <summary>Points to go through, ending as near the goal as the unit can get. Empty if it can't move.</summary>

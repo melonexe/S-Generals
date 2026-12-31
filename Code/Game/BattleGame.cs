@@ -9,7 +9,7 @@ using SGenerals.Logic;
 namespace SGenerals;
 
 /// <summary>Runs a battle and shows it: loads the map, takes orders from the mouse and moves the models.</summary>
-// shortcut: one player against a side that only defends itself, add an opponent and multiplayer once bases can be built
+// shortcut: one player, always China, against a side that only defends itself, add a computer opponent and a choice of side
 public sealed class BattleGame : Component
 {
 	/// <summary>The team this player controls.</summary>
@@ -30,11 +30,24 @@ public sealed class BattleGame : Component
 	GameFiles files;
 	Battle battle;
 	BattleSounds sounds;
+	CommandBar bar;
 	readonly Dictionary<Unit, View> views = new();
 	readonly List<(Vector3 From, Vector3 To, float Until)> tracers = new();
 	readonly HashSet<Unit> selected = new();
 	readonly List<(UnitModel Model, GameObject Object, float Until)> dead = new();
-	string message = "Loading";
+	readonly List<(GameObject Object, Vector2 Position)> props = new();
+	readonly List<(string Text, Vector3 At, float From)> floating = new();
+	string message = "Loading", notice = "";
+	float noticeUntil;
+
+	// What the next click does: put a building somewhere, or set where new units gather
+	Unit builder;
+	ObjectTemplate placing;
+	GameObject ghost;
+	float placeAngle;
+	Vector3? placeAt;
+	bool settingRally;
+
 	Vector3 focus;
 	float zoom = 450, behind;
 	Vector2? dragStart;
@@ -63,8 +76,27 @@ public sealed class BattleGame : Component
 		var map = files.Map;
 		AddModel( "Terrain", TerrainMesh.Build( map, files.TerrainTexture ), Vector3.Zero, 0 );
 
-		battle = new Battle( map, files.Weapons, files.Armors, files.Locomotors );
+		battle = new Battle( map, files.Weapons, files.Armors, files.Locomotors ) { Rules = files.Rules, Objects = files.Objects, Makes = files.Makes };
+		bar = new CommandBar( files, battle, this );
 		sounds = new BattleSounds( files, new GameObject( GameObject, true, "Ear" ).AddComponent<AudioListener>() );
+		battle.Added += AddView;
+		battle.Removed += unit =>
+		{
+			if ( views.Remove( unit, out var view ) ) view.Object.Destroy();
+			selected.Remove( unit );
+		};
+		battle.Built += ( building, dozer ) =>
+		{
+			if ( dozer.Team == Player ) sounds.PlayOwn( dozer, "VoiceTaskComplete", GroundPoint( dozer.Position ) );
+		};
+		battle.Trained += unit =>
+		{
+			if ( unit.Team == Player ) sounds.PlayOwn( unit, "VoiceCreate", GroundPoint( unit.Position ) );
+		};
+		battle.Earned += ( truck, amount ) =>
+		{
+			if ( truck.Team == Player ) floating.Add( ($"+${amount}", GroundPoint( truck.Position ) + Vector3.Up * truck.Template.Height, Time.Now) );
+		};
 		battle.Fired += ( unit, weapon, at ) =>
 		{
 			var from = GroundPoint( unit.Position );
@@ -90,7 +122,7 @@ public sealed class BattleGame : Component
 
 		if ( files.IsTestField )
 		{
-			AddUnit( "TestBuilding", 0, new( 300, 620 ), 0.4f );
+			battle.Add( files.Objects["TestBuilding"], 0, new( 300, 620 ), 0.4f );
 			AddSquad( 1, new( 250, 500 ), 0, "TestTank", "TestSoldier" );
 			AddSquad( 2, new( 750, 500 ), MathF.PI, "TestTank", "TestSoldier" );
 			focus = GroundPoint( new( 300, 500 ) );
@@ -102,15 +134,22 @@ public sealed class BattleGame : Component
 			// Roads and bridges are drawn by their own code in the original
 			if ( (item.Flags & 0xfe) != 0 || !files.Objects.TryGetValue( item.Name, out var template ) ) continue;
 			var position = new Vector2( item.X, item.Y );
-			if ( template.KindOf.Contains( "STRUCTURE" ) ) AddUnit( item.Name, 0, position, item.Angle );
-			else if ( files.ModelOf( template.Model ) is { } model ) AddModel( item.Name, model, GroundPoint( position ) + Vector3.Up * item.Z, item.Angle, template.Scale );
+			if ( template.KindOf.Contains( "STRUCTURE" ) ) battle.Add( template, 0, position, item.Angle );
+			else if ( files.ModelOf( template.Model ) is { } model ) props.Add( (AddModel( item.Name, model, GroundPoint( position ) + Vector3.Up * item.Z, item.Angle, template.Scale ), position) );
 		}
 
+		// Each side starts with its command centre, and a dozer just below it as in the original
 		var home = StartOf( map, 1 );
-		AddSquad( 1, home, 0, "AmericaTankCrusader", "AmericaInfantryRanger" );
-		AddSquad( 2, StartOf( map, 2 ), MathF.PI, "ChinaTankBattleMaster", "ChinaInfantryRedguard" );
+		AddBase( 1, home, "ChinaCommandCenter" );
+		battle.Add( files.Objects["ChinaVehicleDozer"], 1, home - new Vector2( 0, 90 ), -MathF.PI / 2 );
+
+		var enemy = StartOf( map, 2 );
+		AddBase( 2, enemy, "AmericaCommandCenter" );
+		AddSquad( 2, enemy + (home - enemy).Normal * 150, MathF.Atan2( home.y - enemy.y, home.x - enemy.x ), "AmericaTankCrusader", "AmericaInfantryRanger" );
 		focus = GroundPoint( home );
 	}
+
+	void AddBase( int team, Vector2 position, string name ) => battle.Add( files.Objects[name], team, position, files.Objects[name].PlacementAngle );
 
 	static Vector2 StartOf( MapFile map, int player )
 	{
@@ -120,15 +159,21 @@ public sealed class BattleGame : Component
 
 	void AddSquad( int team, Vector2 center, float angle, string tank, string soldier )
 	{
-		for ( var i = 0; i < 4; i++ ) AddUnit( tank, team, center + new Vector2( 0, (i - 1.5f) * 45 ), angle );
+		for ( var i = 0; i < 4; i++ ) battle.Add( files.Objects[tank], team, center + new Vector2( 0, (i - 1.5f) * 45 ), angle );
 		var front = MathF.Cos( angle ) * 45;
-		for ( var i = 0; i < 6; i++ ) AddUnit( soldier, team, center + new Vector2( front, (i - 2.5f) * 25 ), angle );
+		for ( var i = 0; i < 6; i++ ) battle.Add( files.Objects[soldier], team, center + new Vector2( front, (i - 2.5f) * 25 ), angle );
 	}
 
-	void AddUnit( string name, int team, Vector2 position, float angle )
+	void AddView( Unit unit )
 	{
-		var template = files.Objects[name];
-		var unit = battle.Add( template, team, position, angle );
+		var (template, name, team, angle) = (unit.Template, unit.Template.Name, unit.Team, unit.Angle);
+		Vector2 position = unit.Position;
+		// Trees and the like make way for buildings
+		if ( unit.IsUnderConstruction )
+		{
+			foreach ( var prop in props.Where( x => unit.DistanceTo( x.Position ) < 5 ) ) prop.Object.Destroy();
+			props.RemoveAll( x => unit.DistanceTo( x.Position ) < 5 );
+		}
 		var ground = GroundPoint( position );
 		var model = files.ModelOf( template.Model );
 		var view = model is null ? AddModel( name, Model.Load( "models/dev/box.vmdl" ), ground, angle ) : AddModel<SkinnedModelRenderer>( name, model, ground, angle, template.Scale );
@@ -175,6 +220,7 @@ public sealed class BattleGame : Component
 
 		Mouse.Visibility = MouseVisibility.Visible;
 		MoveCamera();
+		bar.Update( selected );
 		TakeOrders();
 
 		// The rules run at the original's 30 steps a second whatever the frame rate, never more than a few to catch up
@@ -191,6 +237,9 @@ public sealed class BattleGame : Component
 		}
 
 		foreach ( var (unit, view) in views ) Show( unit, view );
+		ShowRally();
+		ShowWords();
+		bar.Draw( Camera, Mouse.Position );
 
 		foreach ( var body in dead.Where( x => x.Until < Time.Now ) ) body.Object.Destroy();
 		dead.RemoveAll( x => x.Until < Time.Now );
@@ -213,6 +262,12 @@ public sealed class BattleGame : Component
 			var barrel = Rotation.FromYaw( (angle + unit.TurretAngle).RadianToDegree() ).Forward;
 			var top = position + Vector3.Up * (unit.Template.Height + 2);
 			DebugOverlay.Line( top, top + barrel * 20, Color.White );
+		}
+
+		if ( unit is { Team: Player, IsUnderConstruction: true } )
+		{
+			var middle = Camera.PointToScreenPixels( position + Vector3.Up * unit.Template.Height / 2, out var hidden );
+			if ( !hidden ) Camera.Hud.DrawText( $"{(int)unit.Construction}%", 20, Color.White, new Rect( middle.x - 40, middle.y - 12, 80, 24 ), TextFlag.Center );
 		}
 
 		if ( !selected.Contains( unit ) ) return;
@@ -245,6 +300,22 @@ public sealed class BattleGame : Component
 	void TakeOrders()
 	{
 		var mouse = Mouse.Position;
+		if ( placing is not null )
+		{
+			Placing( mouse );
+			return;
+		}
+		if ( dragStart is null && bar.IsOver( mouse ) )
+		{
+			if ( Input.Pressed( "attack1" ) ) bar.Click( mouse );
+			return;
+		}
+		if ( settingRally )
+		{
+			if ( Input.Pressed( "attack1" ) && GroundUnder( mouse ) is { } gather ) SetRally( gather );
+			if ( Input.Pressed( "attack1" ) || Input.Pressed( "attack2" ) ) settingRally = false;
+			return;
+		}
 		if ( Input.Pressed( "attack1" ) ) dragStart = mouse;
 		if ( dragStart is { } start )
 		{
@@ -255,13 +326,13 @@ public sealed class BattleGame : Component
 			if ( !Input.Down( "attack1" ) )
 			{
 				dragStart = null;
-				Select( dragged ? battle.Units.Where( x => x.Team == 1 && box.IsInside( OnScreen( x ) ) ) : new[] { UnitAt( mouse ) }.Where( x => x?.Team == 1 ) );
+				Select( dragged ? battle.Units.Where( x => x.Team == Player && !x.IsStructure && box.IsInside( OnScreen( x ) ) ) : new[] { UnitAt( mouse ) }.Where( x => x is { Team: Player, IsSold: false } ) );
 			}
 		}
 
 		if ( !Input.Pressed( "attack2" ) || selected.Count == 0 ) return;
-		if ( UnitAt( mouse ) is { Team: not 1 } enemy ) Order( enemy );
-		else if ( GroundUnder( mouse ) is { } goal ) Order( goal );
+		if ( UnitAt( mouse ) is { } unit && Order( unit ) ) return;
+		if ( GroundUnder( mouse ) is { } goal ) Order( goal );
 	}
 
 	public void Select( IEnumerable<Unit> units )
@@ -272,21 +343,136 @@ public sealed class BattleGame : Component
 		Say( "VoiceSelect" );
 	}
 
+	public void Deselect() => selected.Clear();
+
 	/// <summary>One unit answers for the whole group.</summary>
 	void Say( string voice )
 	{
 		if ( selected.FirstOrDefault( x => x.Template.Sounds.ContainsKey( voice ) ) is { } unit ) sounds.PlayOwn( unit, voice, GroundPoint( unit.Position ) );
 	}
 
-	void Order( Unit enemy )
+	/// <summary>Attacks, repairs, finishes or hauls, whichever fits what was clicked. False when none does.</summary>
+	public bool Order( Unit target )
 	{
-		foreach ( var unit in selected ) battle.Attack( unit, enemy );
-		Say( "VoiceAttack" );
+		var trucks = selected.Count( x => battle.Haul( x, target ) );
+		if ( trucks > 0 ) Say( "VoiceSupply" );
+		if ( target.Team == Player )
+		{
+			// Only one dozer can work on a building
+			var helped = selected.Any( x => battle.Help( x, target ) );
+			if ( helped ) Say( "VoiceRepair" );
+			return helped || trucks > 0;
+		}
+		if ( target.Template.Economy.IsSupplySource ) return trucks > 0;
+
+		var fighters = selected.Where( x => x.Guns.Length > 0 ).ToArray();
+		foreach ( var unit in fighters ) battle.Attack( unit, target );
+		if ( fighters.Length > 0 ) Say( "VoiceAttack" );
+		return fighters.Length > 0;
+	}
+
+	/// <summary>Shows a line of text over the bar for a moment.</summary>
+	public void Tell( string text ) => (notice, noticeUntil) = (text, Time.Now + 2);
+
+	public void StartPlacing( Unit dozer, ObjectTemplate what )
+	{
+		StopPlacing();
+		(builder, placing, placeAngle) = (dozer, what, what.PlacementAngle);
+		ghost = files.ModelOf( what.Model ) is { } model ? AddModel( what.Name, model, Vector3.Zero, placeAngle, what.Scale ) : null;
+	}
+
+	void StopPlacing()
+	{
+		ghost?.Destroy();
+		(ghost, placing, builder, placeAt) = (null, null, null, null);
+	}
+
+	/// <summary>The building follows the mouse. Pressing puts it down, and dragging before letting go turns it.</summary>
+	void Placing( Vector2 mouse )
+	{
+		if ( Input.Pressed( "attack2" ) || !builder.IsReady )
+		{
+			StopPlacing();
+			return;
+		}
+
+		var under = GroundUnder( mouse );
+		if ( Input.Pressed( "attack1" ) && !bar.IsOver( mouse ) ) placeAt = under;
+		if ( placeAt is { } fixedAt && under is { } towards && fixedAt.Distance( towards ) > 15 ) placeAngle = MathF.Atan2( towards.y - fixedAt.y, towards.x - fixedAt.x );
+		if ( (placeAt ?? under) is not { } at ) return;
+
+		var answer = battle.CanPlace( placing, new Vector2( at.x, at.y ), placeAngle, Player );
+		if ( ghost.IsValid() )
+		{
+			ghost.WorldPosition = GroundPoint( new Vector2( at.x, at.y ) );
+			ghost.WorldRotation = Rotation.FromYaw( placeAngle.RadianToDegree() );
+			ghost.GetComponent<ModelRenderer>().Tint = answer == PlaceAnswer.Ok ? new Color( 0.5f, 1, 0.5f, 0.7f ) : new Color( 1, 0.4f, 0.4f, 0.7f );
+		}
+		if ( placeAt is null || Input.Down( "attack1" ) ) return;
+		if ( !Construct( at ) ) placeAt = null;
+	}
+
+	/// <summary>Puts the building being placed here. False when it can't stand here, so the player can try again.</summary>
+	public bool Construct( Vector3 at )
+	{
+		var answer = battle.Construct( builder, placing, new Vector2( at.x, at.y ), placeAngle );
+		if ( answer != PlaceAnswer.Ok )
+		{
+			Tell( answer switch
+			{
+				PlaceAnswer.NotFlat => "The ground isn't flat enough",
+				PlaceAnswer.InTheWay => "Something is in the way",
+				PlaceAnswer.NearSupplies => "That's too close to the supplies",
+				PlaceAnswer.NoWay => "The dozer can't get there",
+				_ => "You can't build there"
+			} );
+			return false;
+		}
+		sounds.PlayOwn( builder, "VoiceBuildResponse", GroundPoint( builder.Position ) );
+		StopPlacing();
+		return true;
+	}
+
+	public void StartRally() => settingRally = true;
+
+	public void SetRally( Vector3 at )
+	{
+		foreach ( var building in selected.Where( x => x.Template.Economy.CreatePoint is not null ) ) building.Rally = new Vector2( at.x, at.y );
+	}
+
+	void ShowRally()
+	{
+		foreach ( var building in selected.Where( x => x.Rally is not null ) )
+		{
+			var at = GroundPoint( building.Rally.Value );
+			DebugOverlay.Line( GroundPoint( building.Position ) + Vector3.Up * 5, at + Vector3.Up * 5, Color.Green );
+			DebugOverlay.Line( at, at + Vector3.Up * 25, Color.Green );
+		}
+	}
+
+	void ShowWords()
+	{
+		const float life = 1.5f;
+		floating.RemoveAll( x => Time.Now - x.From > life );
+		foreach ( var (text, at, from) in floating )
+		{
+			var age = (Time.Now - from) / life;
+			var pixel = Camera.PointToScreenPixels( at + Vector3.Up * age * 20, out var hidden );
+			if ( !hidden ) Camera.Hud.DrawText( text, 22, new Color( 0.4f, 1, 0.4f, 1 - age ), new Rect( pixel.x - 60, pixel.y - 15, 120, 30 ), TextFlag.Center );
+		}
+		if ( settingRally ) Tell( "Click where new units should gather" );
+		if ( Time.Now < noticeUntil ) Camera.Hud.DrawText( notice, 20, Color.White, new Rect( 0, Screen.Height * 0.8f, Screen.Width, 30 ), TextFlag.Center );
 	}
 
 	/// <summary>Sends the group in a block, so they don't all head for one point.</summary>
-	void Order( Vector3 goal )
+	public void Order( Vector3 goal )
 	{
+		if ( selected.All( x => x.IsStructure ) )
+		{
+			SetRally( goal );
+			return;
+		}
+
 		var side = (int)MathF.Ceiling( MathF.Sqrt( selected.Count ) );
 		var spacing = selected.Max( x => x.Radius ) * 2.2f;
 		foreach ( var (unit, i) in selected.Select( ( x, i ) => (x, i) ) )
