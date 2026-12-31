@@ -35,7 +35,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 	const int Slots = 14, Columns = 7;
 	static readonly Color Panel = new( 0.05f, 0.06f, 0.08f, 0.88f ), Edge = new( 0.45f, 0.4f, 0.25f ), Dim = new( 0.35f, 0.35f, 0.35f );
 
-	readonly record struct Shown( CommandButton Button, Rect Area, ObjectTemplate Makes, MakeAnswer Answer );
+	readonly record struct Shown( CommandButton Button, Rect Area, ObjectTemplate Makes, UpgradeTemplate Upgrade, MakeAnswer Answer );
 	readonly List<Shown> shown = new();
 	readonly List<(Unit.Job Job, Rect Area)> jobs = new();
 	Rect bar, cancel;
@@ -65,10 +65,10 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 
 		for ( var slot = 1; slot <= Slots; slot++ )
 		{
-			if ( files.ButtonIn( owner.Template.CommandSet, slot ) is not { } button || !IsUsable( button, out var makes ) ) continue;
+			if ( files.ButtonIn( owner.Template.CommandSet, slot ) is not { } button || !IsUsable( button, out var makes, out var upgrade ) ) continue;
 			// Slots run down the first column, then down the next
 			var area = new Rect( corner.x + (slot - 1) / 2 * size.x, corner.y + (slot - 1) % 2 * size.y, size.x - 4 * scale, size.y - 4 * scale );
-			shown.Add( new( button, area, makes, makes is null ? MakeAnswer.Ok : battle.CanMake( owner, makes ) ) );
+			shown.Add( new( button, area, makes, upgrade, makes is not null ? battle.CanMake( owner, makes ) : upgrade is not null ? battle.CanResearch( owner, upgrade ) : MakeAnswer.Ok ) );
 		}
 		shown.RemoveAll( x => x.Answer == MakeAnswer.NotFromHere );
 
@@ -76,11 +76,12 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 			jobs.Add( (job, new Rect( corner.x + (Columns + 0.4f + i % 5) * size.x, corner.y + i / 5 * size.y, size.x - 4 * scale, size.y - 4 * scale )) );
 	}
 
-	// shortcut: upgrades, special powers and mine clearing have no button yet, add each with its feature
-	bool IsUsable( CommandButton button, out ObjectTemplate makes )
+	// shortcut: special powers, mines, radar and other upgrades that do nothing yet have no button, add each with its feature
+	bool IsUsable( CommandButton button, out ObjectTemplate makes, out UpgradeTemplate upgrade )
 	{
+		upgrade = button.Command == "PLAYER_UPGRADE" ? files.Upgrades.GetValueOrDefault( button.Upgrade ) : null;
 		makes = button.Command is "DOZER_CONSTRUCT" or "UNIT_BUILD" ? files.Objects.GetValueOrDefault( button.Object ) : null;
-		return makes is not null || button.Command == "SELL" || (button.Command == "SET_RALLY_POINT" && owner.Template.Economy.CreatePoint is not null);
+		return makes is not null || upgrade is not null || button.Command == "SELL" || (button.Command == "SET_RALLY_POINT" && owner.Template.Economy.CreatePoint is not null);
 	}
 
 	public void Click( Vector2 mouse )
@@ -108,6 +109,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		{
 			case "DOZER_CONSTRUCT": game.StartPlacing( owner, found.Makes ); break;
 			case "UNIT_BUILD": battle.Train( owner, found.Makes ); break;
+			case "PLAYER_UPGRADE": battle.Research( owner, found.Upgrade ); break;
 			case "SET_RALLY_POINT": game.StartRally(); break;
 			case "SELL":
 				battle.Sell( owner );
@@ -121,6 +123,8 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		MakeAnswer.NoMoney => "Not enough money",
 		MakeAnswer.QueueFull => "The queue is full",
 		MakeAnswer.TooMany => "You can't have any more of these",
+		MakeAnswer.AlreadyDone => "You already have this upgrade",
+		MakeAnswer.Underway => "Already being researched",
 		MakeAnswer.Missing when item.Makes.NeedsScience => "Needs a general's promotion",
 		MakeAnswer.Missing => "Needs " + string.Join( " and ", battle.Missing( item.Makes, BattleGame.Player ).Select( row => string.Join( " or ", row.Select( NameOf ) ) ) ),
 		_ => ""
@@ -156,7 +160,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		}
 		foreach ( var (job, area) in jobs )
 		{
-			DrawPicture( hud, job.Template.ButtonImage, area, files.NameOf( job.Template ), Color.White, area.IsInside( mouse ) );
+			DrawPicture( hud, job.Upgrade?.Image ?? job.Template.ButtonImage, area, job.Upgrade is { } upgrade ? files.Words( upgrade.Label ) : files.NameOf( job.Template ), Color.White, area.IsInside( mouse ) );
 			hud.DrawRect( new Rect( area.Left, area.Top, area.Width, area.Height * (1 - job.Done) ), Color.Black.WithAlpha( 0.55f ) );
 			hud.DrawText( $"{(int)(job.Done * 100)}%", 16 * scale, Color.White, area, TextFlag.Center );
 		}
@@ -184,6 +188,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		var inside = area.Shrink( 12 * scale );
 		var title = files.Words( item.Button.Label );
 		if ( item.Makes is { } makes ) title += $"  ${makes.BuildCost}  {battle.FramesToMake( makes, BattleGame.Player ) / IniFile.FramesPerSecond}s";
+		if ( item.Upgrade is { } upgrade ) title += $"  ${upgrade.Cost}  {upgrade.Frames / IniFile.FramesPerSecond}s";
 		hud.DrawText( title, 18 * scale, new Color( 1, 0.9f, 0.45f ), inside, TextFlag.LeftTop );
 		var top = 28 * scale;
 		if ( item.Answer != MakeAnswer.Ok )

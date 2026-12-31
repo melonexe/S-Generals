@@ -21,6 +21,8 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Supply trucks | Tested outside s&box, and seen working in s&box; they load beside a building instead of driving into it, so trips are a little shorter than the original's |
 | Training units, the queue and rally points | Tested outside s&box, and in s&box for China's barracks and war factory |
 | Command bar with the original's pictures, names and descriptions | Works in s&box; pressed from a script, not yet with a real mouse |
+| Upgrades | China's Chain Guns, Black Napalm, Uranium Shells, Nuclear Tanks and Nationalism, tested outside s&box with the original's data; Chain Guns also researched in s&box. The opponent buys them when it has money to spare |
+| Hordes and Gattling guns that speed up | Tested outside s&box; the marker under units in a horde isn't shown yet |
 | Computer opponent | Tested outside s&box, where it beats a player who does nothing in about 4 minutes, and seen attacking in s&box. It uses the original's base plan and build delays, but what it builds next and which units it sends are chosen by this project, because the original's skirmish scripts can't run yet |
 | Terrain | Shown in s&box, with one kind of ground fading into the next as the map says; some cliffs look stretched |
 | Team colours | Work in s&box, in the original's blue for you and red for the opponent |
@@ -30,10 +32,11 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 
 - A choice of side, map and difficulty, more than one opponent, and the original's skirmish scripts
 - America's and the GLA's economies: aircraft, Chinooks, workers, tunnels and the black market
-- Upgrades, experience, generals' points and special powers
+- The other upgrades, such as mines, radar, capturing and the Overlord's add-ons, and those of the other sides
+- Experience, generals' points and special powers
 - Aircraft, transports, garrisons, capturing buildings, stealth, mines and crushing
 - Fog of war and the radar
-- Water, bridges, roads, particle effects and the original's interface frame
+- Water, bridges, roads, the radiation and fire some weapons leave behind, particle effects and the original's interface frame
 - Music, the announcer and looping sounds
 - Campaigns, Generals Challenge, saving and multiplayer
 

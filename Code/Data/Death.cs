@@ -25,6 +25,22 @@ using System.Linq;
 
 namespace SGenerals.Data;
 
+/// <summary>Which ways to die something is for, written as "ALL -BURNED" or "NONE +BURNED". All of them unless told otherwise.</summary>
+public sealed class DeathTypes
+{
+	readonly bool all = true;
+	readonly HashSet<string> others = new();
+
+	public DeathTypes() { }
+	public DeathTypes( IniFile.Field field )
+	{
+		all = !field.Text.Equals( "NONE", StringComparison.OrdinalIgnoreCase );
+		others.UnionWith( field.Values.Skip( 1 ).Select( x => x.TrimStart( '+', '-' ).ToUpperInvariant() ) );
+	}
+
+	public bool Covers( string type ) => all != others.Contains( type );
+}
+
 /// <summary>One way for an object to die, and the effects that go with it.</summary>
 public sealed class Death
 {
@@ -38,8 +54,7 @@ public sealed class Death
 	/// <summary>When, as a share of the delay, and the effects one is picked from.</summary>
 	public readonly List<(float When, string[] Effects)> Phases = new();
 
-	readonly bool all = true;
-	readonly HashSet<string> others = new();
+	readonly DeathTypes types = new();
 
 	Death( IniFile.Block block )
 	{
@@ -48,11 +63,7 @@ public sealed class Death
 		{
 			switch ( field.Name.ToLowerInvariant() )
 			{
-				case "deathtypes":
-					// "ALL -BURNED" or "NONE +BURNED"
-					all = !field.Text.Equals( "NONE", StringComparison.OrdinalIgnoreCase );
-					others.UnionWith( field.Values.Skip( 1 ).Select( x => x.TrimStart( '+', '-' ).ToUpperInvariant() ) );
-					break;
+				case "deathtypes": types = new( field ); break;
 				case "probabilitymodifier": weight = field.Integer; break;
 				case "destructiondelay": Delay = field.Frames; break;
 				case "deathfx": Phases.Add( (0, field.Values) ); break;
@@ -68,12 +79,10 @@ public sealed class Death
 	public static Death Read( IniFile.Block behavior )
 		=> new[] { "SlowDeathBehavior", "InstantDeathBehavior", "FXListDie" }.Any( x => behavior.Name.EndsWith( x, StringComparison.OrdinalIgnoreCase ) ) ? new Death( behavior ) : null;
 
-	bool Covers( string type ) => all != others.Contains( type );
-
 	/// <summary>What happens when an object dies this way: at most one slow death, and all the others.</summary>
 	public static List<Death> Pick( List<Death> deaths, string type, Random random )
 	{
-		var fitting = deaths.Where( x => x.Covers( type ) ).ToList();
+		var fitting = deaths.Where( x => x.types.Covers( type ) ).ToList();
 		var slow = fitting.Where( x => x.IsSlow ).ToList();
 		var roll = random.Next( Math.Max( slow.Sum( x => x.weight ), 1 ) );
 		var chosen = slow.FirstOrDefault( x => (roll -= x.weight) < 0 );

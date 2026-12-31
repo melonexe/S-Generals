@@ -28,14 +28,17 @@ namespace SGenerals.Logic;
 // Inside the namespace, or s&box's own Vector2 would be used instead
 using System.Numerics;
 
-public enum MakeAnswer { Ok, NotFromHere, Missing, NoMoney, QueueFull, TooMany }
+public enum MakeAnswer { Ok, NotFromHere, Missing, NoMoney, QueueFull, TooMany, AlreadyDone, Underway }
 public enum PlaceAnswer { Ok, BadGround, NotFlat, InTheWay, NearSupplies, NoWay }
 
 public sealed partial class Unit
 {
 	public sealed class Job
 	{
+		/// <summary>One of these is null.</summary>
 		public ObjectTemplate Template;
+		public UpgradeTemplate Upgrade;
+		public int Cost => Upgrade?.Cost ?? Template.BuildCost;
 		public int Left, Frames;
 		/// <summary>From 0 to 1.</summary>
 		public float Done;
@@ -154,7 +157,7 @@ public sealed partial class Battle
 		if ( !maker.IsDozer && maker.Template.Economy.CreatePoint is null ) return MakeAnswer.NotFromHere;
 		if ( what.MaxCount > 0 )
 		{
-			var have = Owned( maker.Team ).Sum( x => (x.Template.Name == what.Name ? 1 : 0) + x.Queue.Count( job => job.Template.Name == what.Name ) );
+			var have = Owned( maker.Team ).Sum( x => (x.Template.Name == what.Name ? 1 : 0) + x.Queue.Count( job => job.Template?.Name == what.Name ) );
 			if ( have >= what.MaxCount ) return MakeAnswer.TooMany;
 		}
 		if ( what.NeedsScience || Missing( what, maker.Team ).Any() ) return MakeAnswer.Missing;
@@ -280,7 +283,7 @@ public sealed partial class Battle
 		if ( building.Construction > -50 ) return;
 
 		Pay( building.Team, building.Template.RefundValue != 0 ? building.Template.RefundValue : (int)(building.Template.BuildCost * Rules.SellShare) );
-		foreach ( var job in building.Queue ) Pay( building.Team, job.Template.BuildCost );
+		foreach ( var job in building.Queue ) Pay( building.Team, job.Cost );
 		Remove( building );
 	}
 
@@ -305,7 +308,7 @@ public sealed partial class Battle
 
 	public void CancelTraining( Unit building, Unit.Job job )
 	{
-		if ( building.Alive && !building.IsSold && building.Queue.Remove( job ) ) Pay( building.Team, job.Template.BuildCost );
+		if ( building.Alive && !building.IsSold && building.Queue.Remove( job ) ) Pay( building.Team, job.Cost );
 	}
 
 	void DoTrain( Unit building )
@@ -313,6 +316,11 @@ public sealed partial class Battle
 		var economy = building.Template.Economy;
 		if ( economy.HasDoor ) MoveDoor( building );
 		if ( !building.IsReady || building.Queue.FirstOrDefault() is not { } job ) return;
+		if ( job.Upgrade is not null )
+		{
+			DoResearch( building, job );
+			return;
+		}
 
 		// Losing what unlocked a unit gives the money back, except for a dozer
 		if ( Missing( job.Template, building.Team ).Any() && !job.Template.KindOf.Contains( "DOZER" ) )

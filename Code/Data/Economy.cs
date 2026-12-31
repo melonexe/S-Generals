@@ -120,6 +120,8 @@ public sealed class GameRules
 {
 	public int StartingCash = 10000, BoxValue = 75;
 	public float SellShare = 0.5f, LowPowerPenalty = 1, LowPowerSlowest = 0.5f, LowPowerFastest = 0.8f;
+	/// <summary>What makes every weapon better.</summary>
+	public readonly WeaponBonuses Bonuses = new();
 	public float EdgeDistance = 30, SupplyBorder = 20, HeightVariation = 10;
 
 	/// <summary>Reads the files in order, so a later one wins.</summary>
@@ -137,6 +139,7 @@ public sealed class GameRules
 				case "minlowenergyproductionspeed": rules.LowPowerSlowest = field.Number; break;
 				case "maxlowenergyproductionspeed": rules.LowPowerFastest = field.Number; break;
 				case "mindistfromedgeofmapforbuild": rules.EdgeDistance = field.Number; break;
+				case "weaponbonus": rules.Bonuses.Read( field ); break;
 				case "supplybuildborder": rules.SupplyBorder = field.Number; break;
 				case "allowedheightvariationforbuilding": rules.HeightVariation = field.Number; break;
 			}

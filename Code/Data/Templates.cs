@@ -34,6 +34,9 @@ public sealed class WeaponTemplate
 	public float Speed = 999999;
 	public string DamageType = "EXPLOSION", ProjectileObject, FireSound, FireFX, DetonationFX, DeathType = "NORMAL";
 	public int ClipSize, ClipReloadFrames, MinShotDelay, MaxShotDelay, PreAttackDelay;
+	/// <summary>Shots in a row before it speeds up, and again, for guns that do.</summary>
+	public int SpinShotsMean, SpinShotsFast, SpinCoastFrames;
+	public readonly WeaponBonuses Bonuses = new();
 	public bool AntiGround = true, AntiAirborneVehicle, AntiAirborneInfantry;
 
 	/// <summary>Who the blast hurts. The unit aimed at is always hurt.</summary>
@@ -64,6 +67,10 @@ public sealed class WeaponTemplate
 				case "ClipSize": ClipSize = field.Integer; break;
 				case "ClipReloadTime": ClipReloadFrames = field.Frames; break;
 				case "PreAttackDelay": PreAttackDelay = field.Frames; break;
+				case "ContinuousFireOne": SpinShotsMean = field.Integer; break;
+				case "ContinuousFireTwo": SpinShotsFast = field.Integer; break;
+				case "ContinuousFireCoast": SpinCoastFrames = field.Frames; break;
+				case "WeaponBonus": Bonuses.Read( field ); break;
 				case "AntiGround": AntiGround = field.Flag; break;
 				case "AntiAirborneVehicle": AntiAirborneVehicle = field.Flag; break;
 				case "AntiAirborneInfantry": AntiAirborneInfantry = field.Flag; break;

@@ -60,6 +60,9 @@ public sealed class ObjectTemplate
 	/// <summary>What the object's own sounds are called, such as VoiceMove or SoundMoveStart.</summary>
 	public Dictionary<string, string> Sounds = new( StringComparer.OrdinalIgnoreCase );
 	public List<Death> Deaths = new();
+	public List<UpgradeEffect> Upgrades = new();
+	/// <summary>Null when it can't form one.</summary>
+	public Horde Horde;
 
 	bool ownWeapons, ownArmor, ownModel, ownDeaths, ownPrerequisites;
 
@@ -86,8 +89,9 @@ public sealed class ObjectTemplate
 		return all;
 	}
 
-	/// <summary>The set for a unit with no upgrades or veterancy.</summary>
-	public string WeaponIn( string slot ) => Plain( WeaponSets )?.Values.GetValueOrDefault( slot );
+	/// <summary>An upgrade can switch a unit to other weapons.</summary>
+	public string WeaponIn( string slot, bool isUpgraded = false )
+		=> ((isUpgraded ? WeaponSets.FirstOrDefault( x => x.Conditions is ["PLAYER_UPGRADE"] ) : null) ?? Plain( WeaponSets ))?.Values.GetValueOrDefault( slot );
 	public string Armor => Plain( ArmorSets )?.Values.GetValueOrDefault( "Armor" );
 
 	static Set Plain( List<Set> sets ) => sets.FirstOrDefault( x => x.Conditions.Length == 0 );
@@ -105,7 +109,7 @@ public sealed class ObjectTemplate
 		WeaponSets = new( WeaponSets ),
 		ArmorSets = new( ArmorSets ),
 		Sounds = new( Sounds, Sounds.Comparer ),
-		Deaths = new( Deaths )
+		Deaths = new( Deaths ), Upgrades = new( Upgrades ), Horde = Horde
 	};
 
 	void Read( IniFile.Block block )
@@ -174,6 +178,8 @@ public sealed class ObjectTemplate
 					break;
 				case "behavior":
 					Economy.Read( child );
+					if ( UpgradeEffect.Read( child ) is { } effect ) Upgrades.Add( effect );
+					if ( child.Name == "HordeUpdate" ) Horde = Horde.Read( child );
 					if ( Death.Read( child ) is { } death )
 					{
 						if ( !ownDeaths ) Deaths.Clear();

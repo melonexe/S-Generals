@@ -78,6 +78,7 @@ public sealed partial class Unit
 
 		if ( !Alive ) yield break;
 		if ( Path.Count > 0 ) yield return "MOVING";
+		if ( Spin is not null ) yield return Spin;
 		if ( Firing is not { } gun ) yield break;
 
 		yield return $"USING_WEAPON_{gun.Slot}";
@@ -90,7 +91,7 @@ public sealed partial class Unit
 	}}
 
 /// <summary>The rules of a battle, stepped 30 times a second. Knows nothing about s&box.</summary>
-// shortcut: ground units only, and no veterancy, upgrades, fog of war or bonuses, add each with its feature
+// shortcut: ground units only, and no veterancy or fog of war, add each with its feature
 public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTemplate> weapons, Dictionary<string, ArmorTemplate> armors, Dictionary<string, LocomotorTemplate> locomotors, int seed = 1 )
 {
 	/// <summary>Range is a quarter of a cell short so units don't stop right at its edge.</summary>
@@ -109,7 +110,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	public event Action<Unit, string> Died;
 	public event Action<Unit> SetOff;
 
-	readonly record struct Shot( int Frame, Unit Shooter, Unit Target, Vector2 Position, WeaponTemplate Weapon );
+	readonly record struct Shot( int Frame, Unit Shooter, Unit Target, Vector2 Position, WeaponTemplate Weapon, float DamageShare );
 	readonly List<Shot> shots = new();
 	readonly Random random = new( seed );
 	int nextId = 1;
@@ -119,11 +120,6 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	Unit Create( ObjectTemplate template, int team, Vector2 position, float angle, float construction )
 	{
 		var locomotor = template.Locomotors.GetValueOrDefault( "SET_NORMAL" )?.FirstOrDefault() ?? "";
-		var guns = new[] { "PRIMARY", "SECONDARY", "TERTIARY" }
-			.Select( ( x, i ) => (Weapon: weapons.GetValueOrDefault( template.WeaponIn( x ) ?? "" ), Slot: "ABC"[i]) )
-			.Where( x => x.Weapon is not null )
-			.Select( x => new Unit.Gun( x.Weapon, x.Slot ) );
-
 		var unit = new Unit
 		{
 			Id = nextId++, Team = team, Template = template, Position = position, Angle = angle,
@@ -131,9 +127,10 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			Health = construction < 100 ? 1 : MathF.Max( template.MaxHealth, 1 ),
 			Boxes = template.Economy.StartingBoxes,
 			Locomotor = locomotors.GetValueOrDefault( locomotor ),
-			Armor = armors.GetValueOrDefault( template.Armor ?? "" ),
-			Guns = guns.ToArray()
+			Armor = armors.GetValueOrDefault( template.Armor ?? "" )
 		};
+		unit.Guns = GunsFor( unit );
+		ApplyUpgrades( unit );
 		Units.Add( unit );
 		if ( unit.Locomotor is null ) Paths.Block( unit );
 		Added?.Invoke( unit );
@@ -186,6 +183,8 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		foreach ( var unit in Units.ToArray() )
 		{
 			if ( !unit.Alive ) continue;
+			CheckHorde( unit );
+			CheckSpin( unit );
 			Fight( unit );
 			Drive( unit );
 			DoWork( unit );
@@ -290,24 +289,26 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		}
 
 		var delay = Vector2.Distance( unit.Position, position ) / MathF.Max( weapon.Speed, 1 );
-		shots.Add( new Shot( Frame + weapon.PreAttackDelay + (delay < 1 ? 0 : (int)MathF.Ceiling( delay )), unit, weapon.ScatterRadius > 0 ? null : target, position, weapon ) );
+		shots.Add( new Shot( Frame + weapon.PreAttackDelay + (delay < 1 ? 0 : (int)MathF.Ceiling( delay )), unit, weapon.ScatterRadius > 0 ? null : target, position, weapon, DamageShare( unit, weapon ) ) );
 		Fired?.Invoke( unit, weapon, position );
 
 		gun.LastShotFrame = Frame;
+		var rate = BonusOf( weapon, unit.WeaponConditions().ToArray(), "RATE_OF_FIRE" );
 
 		// No clip size means it never has to reload
 		if ( weapon.ClipSize > 0 && --gun.Ammo <= 0 )
 		{
 			gun.Ammo = weapon.ClipSize;
 			gun.Reloading = true;
-			gun.ReadyFrame = Frame + Math.Max( weapon.ClipReloadFrames, 1 );
+			gun.ReadyFrame = Frame + Math.Max( (int)(weapon.ClipReloadFrames / rate), 1 );
 		}
 		else
 		{
 			gun.Reloading = false;
-			gun.ReadyFrame = Frame + Math.Max( random.Next( weapon.MinShotDelay, weapon.MaxShotDelay + 1 ), 1 );
+			gun.ReadyFrame = Frame + Math.Max( (int)(random.Next( weapon.MinShotDelay, weapon.MaxShotDelay + 1 ) / rate), 1 );
 		}
 		gun.ReadyFrame += weapon.PreAttackDelay;
+		SpinUp( unit, gun, target, Frame );
 	}
 
 	void Land( Shot shot )
@@ -318,7 +319,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		var radius = MathF.Max( weapon.PrimaryDamageRadius, weapon.SecondaryDamageRadius );
 		if ( radius <= 0 )
 		{
-			if ( shot.Target is not null ) Hurt( shot.Target, weapon.PrimaryDamage, weapon );
+			if ( shot.Target is not null ) Hurt( shot.Target, weapon.PrimaryDamage * shot.DamageShare, weapon );
 			return;
 		}
 
@@ -332,7 +333,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 				var affected = victim.Team == shot.Shooter.Team ? weapon.HurtsAllies : victim.Team == 0 ? weapon.HurtsNeutrals : weapon.HurtsEnemies;
 				if ( !affected ) continue;
 			}
-			Hurt( victim, distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage, weapon );
+			Hurt( victim, (distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage) * shot.DamageShare, weapon );
 		}
 	}
 
@@ -342,6 +343,9 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		unit.Health -= unit.Armor?.Adjust( weapon.DamageType, damage ) ?? damage;
 		if ( unit.Alive ) return;
 		if ( unit.Locomotor is null ) Paths.Unblock( unit );
+		foreach ( var job in unit.Queue ) Pay( unit.Team, job.Cost );
+		unit.Queue.Clear();
+		BlowUp( unit, weapon.DeathType );
 		Died?.Invoke( unit, weapon.DeathType );
 	}
 

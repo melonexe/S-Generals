@@ -80,7 +80,7 @@ public sealed class BattleGame : Component
 		var map = files.Map;
 		AddModel( "Terrain", TerrainMesh.Build( map, files.TerrainTexture ), Vector3.Zero, 0 );
 
-		battle = new Battle( map, files.Weapons, files.Armors, files.Locomotors ) { Rules = files.Rules, Objects = files.Objects, Makes = files.Makes };
+		battle = new Battle( map, files.Weapons, files.Armors, files.Locomotors ) { Rules = files.Rules, Objects = files.Objects, Makes = files.Makes, Upgrades = files.Upgrades, Researches = files.Researches };
 		bar = new CommandBar( files, battle, this );
 		sounds = new BattleSounds( files, new GameObject( GameObject, true, "Ear" ).AddComponent<AudioListener>() );
 		battle.Added += AddView;
@@ -96,6 +96,17 @@ public sealed class BattleGame : Component
 		battle.Trained += unit =>
 		{
 			if ( unit.Team == Player ) sounds.PlayOwn( unit, "VoiceCreate", GroundPoint( unit.Position ) );
+		};
+		battle.Researched += ( building, upgrade ) =>
+		{
+			if ( building.Team != Player ) return;
+			Tell( $"{files.Words( upgrade.Label )} complete" );
+			sounds.Play( upgrade.Sound, Player, GroundPoint( building.Position ) );
+		};
+		battle.BlewUp += ( unit, weapon ) =>
+		{
+			sounds.Play( weapon.FireSound, unit.Team, GroundPoint( unit.Position ) );
+			sounds.PlayEffect( weapon.FireFX, unit.Team, GroundPoint( unit.Position ) );
 		};
 		battle.Earned += ( truck, amount ) =>
 		{

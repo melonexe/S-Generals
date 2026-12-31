@@ -33,6 +33,9 @@ public sealed class GameFiles
 	readonly Dictionary<string, string> texturePaths = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>Command set name to what its buttons can make.</summary>
 	public Dictionary<string, HashSet<string>> Makes = new();
+	/// <summary>The same for the upgrades they research, without those that wouldn't do anything yet.</summary>
+	public Dictionary<string, HashSet<string>> Researches = new();
+	public Dictionary<string, UpgradeTemplate> Upgrades = new();
 
 	/// <summary>Color name, such as ColorRed, to its color.</summary>
 	public Dictionary<string, Color> Colors = new( StringComparer.OrdinalIgnoreCase );
@@ -91,8 +94,10 @@ public sealed class GameFiles
 			foreach ( var field in block.Fields.Where( x => x.Name == "RGBColor" ) ) files.Colors[block.Name] = ReadColor( field );
 		files.buttons = CommandButton.ReadAll( await Text( "data/ini/default/commandbutton.ini" ) + "\n" + await Text( "data/ini/commandbutton.ini" ) );
 		files.commandSets = CommandButton.ReadSets( await Text( "data/ini/commandset.ini" ) );
-		files.Makes = files.commandSets.ToDictionary( x => x.Key, x => x.Value.Values.Select( name => files.buttons.GetValueOrDefault( name ) )
-			.Where( button => button?.Command is "UNIT_BUILD" or "DOZER_CONSTRUCT" ).Select( button => button.Object ).ToHashSet( StringComparer.OrdinalIgnoreCase ), StringComparer.OrdinalIgnoreCase );
+		files.Makes = files.ButtonsBySet( x => x.Command is "UNIT_BUILD" or "DOZER_CONSTRUCT" ? x.Object : null );
+		files.Upgrades = UpgradeTemplate.ReadAll( await Text( "data/ini/upgrade.ini" ) );
+		var useful = files.Objects.Values.SelectMany( x => x.Upgrades ).SelectMany( x => x.TriggeredBy ).Append( UpgradeTemplate.Nationalism ).ToHashSet();
+		files.Researches = files.ButtonsBySet( x => x.Command == "PLAYER_UPGRADE" && useful.Contains( x.Upgrade ) ? x.Upgrade : null );
 		foreach ( var file in mount.GetAll( ResourceType.Text ).Where( x => x.RelativePath.StartsWith( "data/ini/mappedimages/" ) ) )
 			InterfaceImage.ReadAll( await file.GetOrCreate() as string, files.images );
 		// The text is in a folder named after the install's language
@@ -106,6 +111,11 @@ public sealed class GameFiles
 		files.Map = new MapFile( bytes );
 		return files;
 	}
+
+	/// <summary>For each command set, what the picked names of its buttons are.</summary>
+	Dictionary<string, HashSet<string>> ButtonsBySet( Func<CommandButton, string> pick )
+		=> commandSets.ToDictionary( x => x.Key, x => x.Value.Values.Where( buttons.ContainsKey ).Select( name => pick( buttons[name] ) ).Where( name => name is not null )
+			.ToHashSet( StringComparer.OrdinalIgnoreCase ), StringComparer.OrdinalIgnoreCase );
 
 	public Texture TerrainTexture( string name )
 		=> TerrainTextures.TryGetValue( name, out var file ) ? Texture.Load( $"mount://{Mount}/art/terrain/{file.ToLowerInvariant()}.vtex" ) : null;

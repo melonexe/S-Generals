@@ -97,6 +97,7 @@ public sealed class Opponent
 			Build();
 			TrainWorkers();
 			TrainAttack();
+			Research();
 		}
 		if ( battle.Frame % RegroupsEvery == 0 ) Lead();
 	}
@@ -181,7 +182,7 @@ public sealed class Opponent
 
 	void TrainWorkers()
 	{
-		bool Queued( Func<ObjectTemplate, bool> fits ) => Mine.Any( x => x.Queue.Any( job => fits( job.Template ) ) );
+		bool Queued( Func<ObjectTemplate, bool> fits ) => Mine.Any( x => x.Queue.Any( job => job.Template is not null && fits( job.Template ) ) );
 		if ( !Mine.Any( x => x.IsDozer ) && !Queued( x => x.KindOf.Contains( "DOZER" ) ) ) TrainAny( x => x.KindOf.Contains( "DOZER" ) );
 
 		var centers = Mine.Count( x => x.Template.Economy.IsSupplyCenter && x.IsReady );
@@ -224,13 +225,21 @@ public sealed class Opponent
 		}
 	}
 
+	/// <summary>Only spends what an attack wouldn't miss.</summary>
+	void Research()
+	{
+		foreach ( var building in Mine.Where( x => x.IsReady && x.Queue.Count == 0 ).ToArray() )
+			foreach ( var name in battle.Researches.GetValueOrDefault( building.Template.CommandSet ) ?? [] )
+				if ( battle.Upgrades.TryGetValue( name, out var upgrade ) && battle.MoneyOf( team ) >= upgrade.Cost * 2 && battle.Research( building, upgrade ) == MakeAnswer.Ok ) return;
+	}
+
 	void Lead()
 	{
 		forming.RemoveAll( x => !x.Alive );
 		attacking.RemoveAll( x => !x.Alive );
 
 		// Units lost while waiting, or with their factory, aren't waited for
-		if ( expected > 0 && wanted.Count == 0 && !Mine.Any( x => x.Queue.Any( job => !job.Template.KindOf.Contains( "DOZER" ) && !job.Template.Economy.IsTruck ) ) )
+		if ( expected > 0 && wanted.Count == 0 && !Mine.Any( x => x.Queue.Any( job => job.Template is not null && !job.Template.KindOf.Contains( "DOZER" ) && !job.Template.Economy.IsTruck ) ) )
 		{
 			attacking.AddRange( forming );
 			forming.Clear();

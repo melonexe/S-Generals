@@ -28,7 +28,7 @@ using System.Text;
 namespace SGenerals.Data;
 
 /// <summary>A button on the command bar.</summary>
-public sealed record CommandButton( string Name, string Command, string Object, string Label, string Description, string Image )
+public sealed record CommandButton( string Name, string Command, string Object, string Upgrade, string Label, string Description, string Image )
 {
 	public static Dictionary<string, CommandButton> ReadAll( string text )
 	{
@@ -36,7 +36,7 @@ public sealed record CommandButton( string Name, string Command, string Object, 
 		foreach ( var block in IniFile.Read( text ) )
 		{
 			string Find( string name ) => block.Fields.LastOrDefault( x => x.Name.Equals( name, StringComparison.OrdinalIgnoreCase ) ).Values?.FirstOrDefault() ?? "";
-			all[block.Name] = new( block.Name, Find( "Command" ).ToUpperInvariant(), Find( "Object" ), Find( "TextLabel" ), Find( "DescriptLabel" ), Find( "ButtonImage" ) );
+			all[block.Name] = new( block.Name, Find( "Command" ).ToUpperInvariant(), Find( "Object" ), Find( "Upgrade" ), Find( "TextLabel" ), Find( "DescriptLabel" ), Find( "ButtonImage" ) );
 		}
 		return all;
 	}
