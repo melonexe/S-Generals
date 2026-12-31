@@ -61,12 +61,13 @@ public static class IniFile
 		public string Parent => Words.ElementAtOrDefault( 1 ) ?? "";
 	}
 
-	/// <summary>Words that open a block inside an Object. Everything else is a field.</summary>
+	/// <summary>Words that open a block inside an Object or the computer player's data. Everything else is a field.</summary>
 	static readonly HashSet<string> nested = new( StringComparer.OrdinalIgnoreCase )
 	{
 		"Behavior", "Body", "Draw", "ClientUpdate", "ArmorSet", "WeaponSet", "Prerequisites", "UnitSpecificSounds", "UnitSpecificFX",
 		"InheritableModule", "OverrideableByLikeKind", "AddModule", "ReplaceModule",
 		"DefaultConditionState", "ConditionState", "TransitionState", "Turret", "AltTurret",
+		"SideInfo", "SkirmishBuildList", "Structure", "SkillSet1", "SkillSet2", "SkillSet3", "SkillSet4", "SkillSet5",
 		"AttackAreaDecal", "TargetingReticleDecal", "GridDecalTemplate", "DeliveryDecal"
 	};
 

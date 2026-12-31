@@ -2,7 +2,7 @@
 
 An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hour* from your own copy of the game, with the aim of making it playable in s&box. The code is ported to C# from the source EA released under the GPL.
 
-**This is an early slice, not the full game.** You play China, starting with a command centre and a dozer: build a base, gather supplies, train units and fight an American squad that only defends itself. It has been run in the s&box editor on one of the original's maps, Alpine Assault. The aim is to match the original piece by piece; the lists below say how far that is.
+**This is an early slice, not the full game.** You play China, starting with a command centre and a dozer: build a base, gather supplies, train units and fight a computer opponent, also China, that builds its own base and attacks. You win when it has no buildings left, and lose when you have none. It has been run in the s&box editor on one of the original's maps, Alpine Assault. The aim is to match the original piece by piece; the lists below say how far that is.
 
 ## What works
 
@@ -21,10 +21,12 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Supply trucks | Tested outside s&box, and seen working in s&box; they load beside a building instead of driving into it, so trips are a little shorter than the original's |
 | Training units, the queue and rally points | Tested outside s&box, and in s&box for China's barracks and war factory |
 | Command bar with the original's pictures, names and descriptions | Works in s&box; pressed from a script, not yet with a real mouse |
+| Computer opponent | Tested outside s&box, where it beats a player who does nothing in about 4 minutes, and seen attacking in s&box. It uses the original's base plan and build delays, but what it builds next and which units it sends are chosen by this project, because the original's skirmish scripts can't run yet |
+| Winning and losing | Works in s&box, by the original's rule for skirmishes |
 
 ## What's missing
 
-- An opponent that builds and attacks, winning and losing, and a choice of side, map and difficulty
+- A choice of side, map and difficulty, more than one opponent, and the original's skirmish scripts
 - America's and the GLA's economies: aircraft, Chinooks, workers, tunnels and the black market
 - Upgrades, experience, generals' points and special powers
 - Aircraft, transports, garrisons, capturing buildings, stealth, mines and crushing

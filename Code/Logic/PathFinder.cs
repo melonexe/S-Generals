@@ -101,7 +101,9 @@ public sealed class PathFinder
 		var points = new List<Vector2>();
 		for ( var cell = best; cell != -1; cell = from[cell] ) points.Add( Center( cell ) );
 		points.Reverse();
-		points[0] = start;
+		// A unit pushed up against a corner first goes back to the middle of its cell, which is always clear
+		if ( points.Count > 1 && IsOpen( start ) && !IsClear( start, points[1] ) ) points.Insert( 0, start );
+		else points[0] = start;
 		if ( best == last ) points[^1] = goal;
 		return Straighten( points );
 	}

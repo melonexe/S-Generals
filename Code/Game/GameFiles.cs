@@ -24,6 +24,7 @@ public sealed class GameFiles
 	readonly Dictionary<string, string> soundPaths = new();
 
 	public GameRules Rules = new();
+	public AiRules Ai;
 	readonly Dictionary<string, string> texts = new( StringComparer.OrdinalIgnoreCase );
 	Dictionary<string, CommandButton> buttons = new();
 	Dictionary<string, Dictionary<int, string>> commandSets = new();
@@ -81,6 +82,7 @@ public sealed class GameFiles
 			files.soundPaths[System.IO.Path.GetFileNameWithoutExtension( sound.Name )] = sound.Path;
 
 		files.Rules = GameRules.Read( await Text( "data/ini/default/gamedata.ini" ), await Text( "data/ini/gamedata.ini" ) );
+		files.Ai = AiRules.Read( await Text( "data/ini/default/aidata.ini" ) );
 		files.buttons = CommandButton.ReadAll( await Text( "data/ini/default/commandbutton.ini" ) + "\n" + await Text( "data/ini/commandbutton.ini" ) );
 		files.commandSets = CommandButton.ReadSets( await Text( "data/ini/commandset.ini" ) );
 		files.Makes = files.commandSets.ToDictionary( x => x.Key, x => x.Value.Values.Select( name => files.buttons.GetValueOrDefault( name ) )

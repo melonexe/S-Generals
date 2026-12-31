@@ -105,7 +105,7 @@ public sealed class Economy
 	}
 
 	/// <summary>Reads "X:-18.0 Y: 40.0 Z:0.0", with or without a space after each colon.</summary>
-	static Vector2 Point( IniFile.Field? field )
+	internal static Vector2 Point( IniFile.Field? field )
 	{
 		if ( field is not { } found ) return default;
 		var parts = string.Join( " ", found.Values ).Split( [' ', ':'], StringSplitOptions.RemoveEmptyEntries );

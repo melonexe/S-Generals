@@ -9,11 +9,12 @@ using SGenerals.Logic;
 namespace SGenerals;
 
 /// <summary>Runs a battle and shows it: loads the map, takes orders from the mouse and moves the models.</summary>
-// shortcut: one player, always China, against a side that only defends itself, add a computer opponent and a choice of side
+// shortcut: one player against one opponent, both China, add a choice of side once America and the GLA can run a base
 public sealed class BattleGame : Component
 {
 	/// <summary>The team this player controls.</summary>
 	public const int Player = 1;
+	const int Enemy = 2;
 
 	[Property] public string MapName { get; set; } = "alpine assault";
 	[Property] public CameraComponent Camera { get; set; }
@@ -29,6 +30,8 @@ public sealed class BattleGame : Component
 
 	GameFiles files;
 	Battle battle;
+	/// <summary>Null on the test field, and once the battle is decided.</summary>
+	Opponent opponent;
 	BattleSounds sounds;
 	CommandBar bar;
 	readonly Dictionary<Unit, View> views = new();
@@ -138,18 +141,25 @@ public sealed class BattleGame : Component
 			else if ( files.ModelOf( template.Model ) is { } model ) props.Add( (AddModel( item.Name, model, GroundPoint( position ) + Vector3.Up * item.Z, item.Angle, template.Scale ), position) );
 		}
 
-		// Each side starts with its command centre, and a dozer just below it as in the original
-		var home = StartOf( map, 1 );
-		AddBase( 1, home, "ChinaCommandCenter" );
-		battle.Add( files.Objects["ChinaVehicleDozer"], 1, home - new Vector2( 0, 90 ), -MathF.PI / 2 );
-
-		var enemy = StartOf( map, 2 );
-		AddBase( 2, enemy, "AmericaCommandCenter" );
-		AddSquad( 2, enemy + (home - enemy).Normal * 150, MathF.Atan2( home.y - enemy.y, home.x - enemy.x ), "AmericaTankCrusader", "AmericaInfantryRanger" );
-		focus = GroundPoint( home );
+		AddBase( Player, StartOf( map, 1 ) );
+		opponent = new Opponent( battle, files.Ai, AddBase( Enemy, StartOf( map, 2 ) ), Random.Shared.Next() );
+		focus = GroundPoint( StartOf( map, 1 ) );
 	}
 
-	void AddBase( int team, Vector2 position, string name ) => battle.Add( files.Objects[name], team, position, files.Objects[name].PlacementAngle );
+	/// <summary>Each side starts with its command centre, and a dozer just below it as in the original.</summary>
+	Unit AddBase( int team, Vector2 position )
+	{
+		var center = files.Objects["ChinaCommandCenter"];
+		battle.Add( files.Objects["ChinaVehicleDozer"], team, position - new Vector2( 0, 90 ), -MathF.PI / 2 );
+		return battle.Add( center, team, position, center.PlacementAngle );
+	}
+
+	void CheckForEnd()
+	{
+		if ( opponent is null || (!battle.IsDefeated( Player ) && !battle.IsDefeated( Enemy )) ) return;
+		message = battle.IsDefeated( Enemy ) ? "You won: the enemy has no buildings left" : "You lost: you have no buildings left";
+		opponent = null;
+	}
 
 	static Vector2 StartOf( MapFile map, int player )
 	{
@@ -228,6 +238,7 @@ public sealed class BattleGame : Component
 		for ( ; behind >= 1; behind-- )
 		{
 			battle.Step();
+			opponent?.Step();
 			foreach ( var (unit, view) in views )
 			{
 				(view.From, view.FromAngle) = (view.To, view.ToAngle);
@@ -235,6 +246,8 @@ public sealed class BattleGame : Component
 				view.Model?.Update( battle.Frame );
 			}
 		}
+
+		CheckForEnd();
 
 		foreach ( var (unit, view) in views ) Show( unit, view );
 		ShowRally();
@@ -270,14 +283,20 @@ public sealed class BattleGame : Component
 			if ( !hidden ) Camera.Hud.DrawText( $"{(int)unit.Construction}%", 20, Color.White, new Rect( middle.x - 40, middle.y - 12, 80, 24 ), TextFlag.Center );
 		}
 
+		// shortcut: a red bar tells enemies apart, use the original's team colours once models can be recoloured
+		if ( unit.Team == Enemy ) ShowHealth( unit, position, Color.Red );
 		if ( !selected.Contains( unit ) ) return;
 		var points = Enumerable.Range( 0, 25 ).Select( i => position + new Vector3( MathF.Cos( i * MathF.Tau / 24 ), MathF.Sin( i * MathF.Tau / 24 ), 0 ) * unit.Radius + Vector3.Up * 2 );
 		DebugOverlay.Line( points, Color.Green );
+		ShowHealth( unit, position, Color.Green );
+	}
 
+	void ShowHealth( Unit unit, Vector3 position, Color color )
+	{
 		var above = Camera.PointToScreenPixels( position + Vector3.Up * (unit.Template.Height + 8), out var isBehind );
 		if ( isBehind ) return;
 		Camera.Hud.DrawRect( new Rect( above.x - 20, above.y - 3, 40, 5 ), Color.Black );
-		Camera.Hud.DrawRect( new Rect( above.x - 20, above.y - 3, 40 * unit.Health / unit.Template.MaxHealth, 5 ), Color.Green );
+		Camera.Hud.DrawRect( new Rect( above.x - 20, above.y - 3, 40 * unit.Health / unit.Template.MaxHealth, 5 ), color );
 	}
 
 	void MoveCamera()

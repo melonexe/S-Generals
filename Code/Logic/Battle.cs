@@ -54,6 +54,8 @@ public sealed partial class Unit
 	/// <summary>True when ordered to attack, so it follows the target instead of only shooting when it can.</summary>
 	public bool Chase;
 	public int NextPathFrame;
+	/// <summary>Where the unit is headed while it stops to fight whatever it meets on the way.</summary>
+	public Vector2? Advance;
 
 	/// <summary>The gun in use while the target is in range.</summary>
 	public Gun Firing;
@@ -151,6 +153,16 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		if ( !wasMoving && unit.Path.Count > 0 ) SetOff?.Invoke( unit );
 	}
 
+	public void AttackMove( Unit unit, Vector2 goal )
+	{
+		Stop( unit );
+		unit.Advance = goal;
+		Go( unit, goal );
+	}
+
+	/// <summary>A side is beaten when it has lost every building that counts. Its units don't matter.</summary>
+	public bool IsDefeated( int team ) => !Owned( team ).Any( x => x.IsStructure && x.Template.KindOf.Contains( "MP_COUNT_FOR_VICTORY" ) );
+
 	public void Attack( Unit unit, Unit target )
 	{
 		if ( unit == target || !target.Alive ) return;
@@ -162,6 +174,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	public void Stop( Unit unit )
 	{
 		(unit.Target, unit.Chase) = (null, false);
+		unit.Advance = null;
 		(unit.Work, unit.IsWorking, unit.Hauling, unit.Dock) = (null, false, false, null);
 		unit.Path.Clear();
 	}
@@ -192,7 +205,12 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		unit.Firing = null;
 		if ( unit.Guns.Length == 0 || !unit.IsReady ) return;
 		if ( unit.Template.KindOf.Contains( "POWERED" ) && !HasPower( unit.Team ) ) return;
-		if ( unit.Target is { Alive: false } ) Stop( unit );
+		if ( unit.Target is { Alive: false } )
+		{
+			// Something shot at on the way is no reason to stop
+			if ( unit.Chase ) Stop( unit );
+			else unit.Target = null;
+		}
 
 		if ( unit.Target is null || !unit.Chase )
 		{
@@ -203,6 +221,15 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		if ( unit.Target is not { } target || BestGun( unit, target ) is not { } gun )
 		{
 			TurnTurret( unit, 0 );
+			if ( unit.Advance is { } goal && unit.Path.Count == 0 )
+			{
+				if ( Vector2.Distance( unit.Position, goal ) > unit.Radius + unit.Template.VisionRange / 2 && Frame >= unit.NextPathFrame )
+				{
+					unit.NextPathFrame = Frame + IniFile.FramesPerSecond;
+					Go( unit, goal );
+				}
+				if ( unit.Path.Count == 0 && Frame >= unit.NextPathFrame ) unit.Advance = null;
+			}
 			return;
 		}
 
@@ -219,7 +246,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			return;
 		}
 
-		if ( unit.Chase ) unit.Path.Clear();
+		if ( unit.Chase || unit.Advance is not null ) unit.Path.Clear();
 
 		// Without a turret a unit has to stop to shoot
 		if ( !unit.Template.HasTurret && unit.Path.Count > 0 ) return;
@@ -375,14 +402,23 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		unit.Speed = unit.Speed < goalSpeed
 			? MathF.Min( goalSpeed, unit.Speed + locomotor.Acceleration )
 			: MathF.Max( goalSpeed, unit.Speed - locomotor.Braking );
-		TryPlace( unit, unit.Position + unit.Facing * unit.Speed );
+		if ( TryPlace( unit, unit.Position + unit.Facing * unit.Speed ) || unit.Path.Count == 0 || Frame < unit.NextPathFrame ) return;
+
+		// Pushed off its way, or something was built on it
+		unit.NextPathFrame = Frame + IniFile.FramesPerSecond;
+		Go( unit, unit.Path[^1] );
 	}
 
-	void TryPlace( Unit unit, Vector2 position )
+	bool TryPlace( Unit unit, Vector2 position )
 	{
 		// A unit already on blocked ground may leave it
-		if ( Paths.IsOpen( position ) || !Paths.IsOpen( unit.Position ) ) unit.Position = position;
-		else unit.Speed = 0;
+		if ( Paths.IsOpen( position ) || !Paths.IsOpen( unit.Position ) )
+		{
+			unit.Position = position;
+			return true;
+		}
+		unit.Speed = 0;
+		return false;
 	}
 
 	/// <summary>Pushes overlapping units apart.</summary>
