@@ -1,0 +1,60 @@
+using System.Threading.Tasks;
+using Sandbox;
+using Sandbox.Mounting;
+
+namespace GeneralsMount;
+
+/// <summary>Reads Zero Hour's files from the player's own Steam install. Ships none of them.</summary>
+public sealed class GeneralsZeroHourMount : BaseGameMount
+{
+	public override string Ident => "generalszh";
+	public override string Title => "Generals Zero Hour";
+	public override long? SteamAppId => 2732960;
+
+	BaseFileSystem files;
+
+	public BigArchives Archives { get; private set; }
+
+	protected override void Initialize( InitializeContext context )
+	{
+		// Cleared first: IsOwned only asks Steam while IsInstalled is false, and Steam can report leftovers of unowned games as installed
+		IsInstalled = false;
+		if ( !IsOwned ) return;
+
+		files = context.GetFileSystem( SteamAppId.Value );
+		IsInstalled = files?.FileExists( "W3DZH.big" ) ?? false;
+	}
+
+	protected override Task Mount( MountContext context )
+	{
+		Archives = new BigArchives( files.FindFile( "/", "*.big", true ), x => files.OpenRead( x ) );
+
+		foreach ( var path in Archives.Paths )
+		{
+			if ( path.EndsWith( ".dds" ) || path.EndsWith( ".tga" ) )
+				context.Add( ResourceType.Texture, path, new ArchiveTexture( path ) );
+
+			// Animations share the extension, and start with an animation chunk
+			else if ( path.EndsWith( ".w3d" ) && Archives.ReadHeader( path ) is not (0x200 or 0x280) )
+				context.Add( ResourceType.Model, path, new ArchiveModel( path ) );
+		}
+
+		IsMounted = true;
+		return Task.CompletedTask;
+	}
+
+	/// <summary>Models name textures as .tga, but most ship as .dds. As in the original, the .dds is preferred.</summary>
+	internal Texture FindTexture( string name )
+	{
+		if ( string.IsNullOrEmpty( name ) ) return null;
+
+		name = System.IO.Path.GetFileNameWithoutExtension( name ).ToLowerInvariant();
+		foreach ( var extension in new[] { "dds", "tga" } )
+			if ( Archives.Contains( $"art/textures/{name}.{extension}" ) )
+				return Texture.Load( $"mount://{Ident}/art/textures/{name}.{extension}.vtex" );
+
+		return null;
+	}
+
+	protected override void Shutdown() => Archives = null;
+}

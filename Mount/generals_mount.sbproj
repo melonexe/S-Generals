@@ -1,0 +1,19 @@
+{
+  "Title": "Generals Zero Hour Mount",
+  "Type": "mount",
+  "Org": "local",
+  "Ident": "generals_mount",
+  "Schema": 1,
+  "IncludeSourceFiles": true,
+  "Resources": null,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": null,
+  "IsStandaloneOnly": false,
+  "Metadata": {
+    "Compiler": {
+      "RootNamespace": "GeneralsMount"
+    },
+    "CsProjName": ""
+  }
+}
