@@ -2,6 +2,7 @@
 .vs/*
 .vscode/*
 *.csproj
+!Tools/Checks/Checks.csproj
 obj
 bin
 Properties/*
@@ -29,3 +30,6 @@ Exports/
 *.tga
 *.map
 *.bik
+*.scb
+*.csf
+*.wnd

@@ -61,6 +61,12 @@ The rule for this project is to port behaviour from EA's source and read values 
 
 - The lettering, which the original takes from Windows
 
+## Intentional differences
+
+The rules of the game follow the original. These changes were asked for, to make it nicer to play.
+
+- None yet. A smoother camera that goes out further is next
+
 ## What's missing
 
 - A choice of side, map and difficulty, more than one opponent, and the original's skirmish scripts
@@ -113,6 +119,9 @@ These steps come from reading the engine's source and have not been tried from s
 - `Code/Data/`: readers for the original's data files
 - `Code/Logic/`: the rules of a battle, which don't depend on s&box
 - `Code/Game/`: what you see and control in s&box, and the test field
+- `Tools/`: checks that run outside s&box, and helpers for development
+
+To work on the project, start with [CLAUDE.md](CLAUDE.md) for the rules and [PROGRESS.md](PROGRESS.md) for where it stands.
 
 ## Licence
 
