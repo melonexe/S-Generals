@@ -2,7 +2,7 @@
 
 An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hour* from your own copy of the game, with the aim of making it playable in s&box. The code is ported to C# from the source EA released under the GPL.
 
-**It is not playable yet.** So far there is only the mount, the part that reads the game's files.
+**It is not playable yet.** So far there is the mount, which reads the game's files, and the first of the game's data definitions.
 
 ## What works
 
@@ -10,6 +10,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 |---|---|
 | Reading the game's `.big` archives | Tested on a full Zero Hour install |
 | Reading `.w3d` models | Tested on the same install; every file the mount lists as a model parses |
+| Reading weapon, armour and movement data | Tested on the same install, not yet used by any gameplay |
 | Showing textures and models in s&box | Written and compiles, not yet run in s&box |
 | Steam ownership check | Written and compiles, not yet run in s&box |
 | Animation, sound, maps, units, game rules | Not started |
@@ -29,7 +30,8 @@ These steps come from reading the engine's source and have not been tried from s
 ## Layout
 
 - `Mount/`: the s&box mount project
-- `Code/`, `Editor/`, `Assets/`: the s&box game project, still the empty template
+- `Code/Data/`: readers for the original's data files
+- `Code/`, `Editor/`, `Assets/`: the s&box game project, otherwise still the empty template
 
 ## Licence
 
