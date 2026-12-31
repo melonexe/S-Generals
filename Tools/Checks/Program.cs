@@ -45,7 +45,7 @@ Console.WriteLine( "object and map checks done" );
   var wd = weapons.ToDictionary( x => x.Name, StringComparer.OrdinalIgnoreCase ); var ad = new Dictionary<string, ArmorTemplate>( armors, StringComparer.OrdinalIgnoreCase ); var ld = locos.ToDictionary( x => x.Name, StringComparer.OrdinalIgnoreCase );
   var hs = new byte[80 * 80]; for ( var y = 0; y < 80; y++ ) for ( var x = 0; x < 80; x++ ) if ( x == 40 && y < 60 ) hs[y * 80 + x] = 100; // a ridge with a gap at the top
   var flat = new MapFile( 80, 80, hs );
-  SGenerals.Logic.Battle New( MapFile m ) => new( m, wd, ad, ld ); InterfaceTests.Run( big, objects ); UpgradeTests.Run( big, objects, wd, ad, ld ); BaseTests.Run( big, objects, wd, ad, ld ); OpponentTests.Run( big, objects, wd, ad, ld );
+  SGenerals.Logic.Battle New( MapFile m ) => new( m, wd, ad, ld ); InterfaceTests.Run( big, objects ); UpgradeTests.Run( big, objects, wd, ad, ld ); BaseTests.Run( big, objects, wd, ad, ld ); OpponentTests.Run( root, big, objects, wd, ad, ld );
   var b = New( flat ); var t1 = b.Add( objects["AmericaTankCrusader"], 1, new( 205, 105 ) ); b.Move( t1, new( 605, 105 ) );
   int f = 0; float minY = 0; var crossed = false; while ( t1.Path.Count > 0 && f++ < 6000 ) { b.Step(); minY = Math.Max( minY, t1.Position.Y ); if ( !b.Paths.IsOpen( t1.Position ) ) crossed = true; }
   Console.WriteLine( $"tank went round the ridge in {f} frames, top y {minY:0}, ended {t1.Position.X:0},{t1.Position.Y:0}, on a cliff {crossed}" );

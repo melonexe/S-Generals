@@ -57,8 +57,20 @@ public sealed class GeneralsZeroHourMount : BaseGameMount
 			}
 		}
 
+		// The computer player's scripts are the one thing we need that isn't in an archive
+		const string scripts = "Data/Scripts/SkirmishScripts.scb";
+		if ( files.FileExists( scripts ) ) context.Add( ResourceType.Binary, scripts.ToLowerInvariant(), new LooseData( scripts ) );
+
 		IsMounted = true;
 		return Task.CompletedTask;
+	}
+
+	internal byte[] ReadLoose( string path )
+	{
+		using var stream = files.OpenRead( path );
+		using var copy = new System.IO.MemoryStream();
+		stream.CopyTo( copy );
+		return copy.ToArray();
 	}
 
 	/// <summary>Models name textures as .tga, but most ship as .dds. As in the original, the .dds is preferred.</summary>

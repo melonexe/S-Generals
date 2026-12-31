@@ -47,7 +47,7 @@ public sealed class MapFile
 		readonly int left = points.Min( x => x.X ), right = points.Max( x => x.X ), bottom = points.Min( x => x.Y ), top = points.Max( x => x.Y );
 		public (float X, float Y) Center => ((left + right) / 2f, (bottom + top) / 2f);
 		/// <summary>The original adds the top and bottom where it means to subtract them, so this is larger than the area looks.</summary>
-		public float Radius { get; } = MathF.Sqrt( Square( (points.Max( x => x.X ) - points.Min( x => x.X )) / 2f ) + Square( (points.Max( x => x.Y ) + points.Min( x => x.Y )) / 2f ) );
+		public readonly float Radius = MathF.Sqrt( Square( (points.Max( x => x.X ) - points.Min( x => x.X )) / 2f ) + Square( (points.Max( x => x.Y ) + points.Min( x => x.Y )) / 2f ) );
 		static float Square( float x ) => x * x;
 
 		public bool Contains( float worldX, float worldY )

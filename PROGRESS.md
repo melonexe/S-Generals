@@ -6,45 +6,37 @@ Last updated: 31 December 2026.
 
 ## In short
 
-China against one computer opponent, also China, on Alpine Assault: bases, economy, power, training, upgrades, base defences, bunkers, mines, radar, sounds, the original's command bar, and winning and losing. The computer opponent works, but makes up its own plans. It is being replaced by the original's.
+China against one computer opponent, also China, on Alpine Assault: bases, economy, power, training, upgrades, base defences, bunkers, mines, radar, sounds, the original's command bar, and winning and losing. The computer opponent runs the original's skirmish scripts.
 
-## In progress: the original's computer opponent
+## The computer opponent
 
-EA's code for it has been read, and steps 1 to 3 below are done. **Nothing plays by them yet**: `Code/Logic/Opponent.cs` is still the old, partly invented one.
+How it works: `Data/Scripts/SkirmishScripts.scb`, a loose file in the install rather than one in an archive, holds scripts and attack teams for each side. China has 316 scripts and 116 teams. The script engine (`Code/Logic/Scripts.cs`) runs them every step, they mark buildings and teams to be made, and the AI player (`Opponent.cs`) makes them. Teams (`Squads.cs`) run scripts of their own, which give their units orders to hunt, guard, attack an area or follow a path (`Orders.cs`).
 
-How the original does it: `Data/Scripts/SkirmishScripts.scb`, a loose file in the install rather than one in an archive, holds scripts and attack teams for each side. China has 316 scripts and 116 teams. The script engine runs them, they mark buildings and teams to be made, and the AI player makes them.
-
-Steps:
-
-1. Done: the script file is read by `Code/Data/ScriptFile.cs`.
-2. Done: areas and paths are read by `Code/Data/MapFile.cs`.
-3. Done: the rest of `aidata.ini` is read by `Code/Data/AiRules.cs`.
-4. Port the script engine, teams and the AI player into `Code/Logic`, with orders to hunt, guard an area, attack an area and follow a path, and attack priorities. China uses 25 kinds of condition and 44 kinds of action.
-5. Expose the script file in the mount, which so far only offers what's in the archives, and load it in `Code/Game/GameFiles.cs`.
-6. Replace `Opponent.cs` and its use in `Code/Game/BattleGame.cs`, and update `Tools/Checks/OpponentTests.cs`.
+- `Opponent.Ignored` lists what scripts asked for that isn't in yet. Add each with its feature: special powers, aircraft, capturing, hackers, Overlord and Helix add-ons, Speaker Towers.
+- `Opponent.Ran` says which script came true, which is the quickest way to find out why it does something. `Tools/Checks/OpponentTests.cs` prints it.
+- Known limits: scripts can't find things that a map gives a name (`NAMED_NOT_DESTROYED` is always false), and a unit's orders end when it goes into a building.
 
 Easy to miss in the source:
 
-- `Battle.Trained` has to pass the factory, and `Battle.Attacked` the attacker. The free truck that comes with a supply centre counts as produced too.
 - `SET_TIMER` counts frames, `SET_MILLISECOND_TIMER` takes seconds.
 - `PLAYER_HAS_CREDITS` compares the amount with the money, in that order.
 - A script that names a team with several instances runs once for each of them.
 - Base plans are turned by 3π/4 around the command centre, but the buildings' own angles aren't.
 - `PolygonTrigger::updateBounds` adds where it should subtract, so areas have a larger radius than they look.
-- Actions that need something we don't have yet (special powers, aircraft, capturing, hackers, Overlord and Helix add-ons, Speaker Towers) have to do nothing, and be listed in the README.
+- `processBaseBuilding` checks the building it has picked so far instead of the one it is looking at, so an automatic one is never picked by itself.
 
 ## Next, in order
 
-1. The computer opponent, as above
-2. Finding a way, from `AIPathfind.cpp`
-3. Driving with wheels and treads, from `Locomotor.cpp`
-4. The rest of the README's [guesses and approximations](README.md#guesses-and-approximations)
-5. The Overlord's add-ons, capturing buildings and unmanned vehicles, and Speaker Towers
-6. Experience, generals' points and special powers
-7. A choice of side, map and difficulty, then America's and the GLA's economies
-8. Music, looping sounds, speech, particle effects, water, bridges and roads, aircraft, fog of war
-9. Menus and mouse pointers, missions, multiplayer
-10. Asked for by the owner, for later: cut voice lines as a setting, off by default. It adds lines that the game has but never plays to the matching unit's normal responses. They come only from the player's own install, through the mount: no audio from YouTube or anywhere else, and none in the repo. When a line's unit or action isn't clear, ask instead of guessing. It goes in the README's intentional differences. A first look found 88 voice events in `voice.ini` that no other data file names, many with recordings of their own, and 559 sound files that no event uses, not all of them voices
+1. Finding a way, from `AIPathfind.cpp`
+2. Driving with wheels and treads, from `Locomotor.cpp`
+3. The rest of the README's [guesses and approximations](README.md#guesses-and-approximations)
+4. The Overlord's add-ons, capturing buildings and unmanned vehicles, and Speaker Towers
+5. Experience, generals' points and special powers
+6. A choice of side, map and difficulty, then America's and the GLA's economies
+7. Music, looping sounds, speech, particle effects, water, bridges and roads, aircraft, fog of war
+8. Menus and mouse pointers, missions, multiplayer
+9. Asked for by the owner, for later: cut voice lines as a setting, off by default. It adds lines that the game has but never plays to the matching unit's normal responses. They come only from the player's own install, through the mount: no audio from YouTube or anywhere else, and none in the repo. When a line's unit or action isn't clear, ask instead of guessing. It goes in the README's intentional differences. A first look found 88 voice events in `voice.ini` that no other data file names, many with recordings of their own, and 559 sound files that no event uses, not all of them voices
+10. Asked for by the owner, for later: a compatibility layer for existing mods. It loads mods the player has installed themselves on top of the original's files, in the override order of EA's source. Small mods that only change data come first, once all the sides work, then total conversions near feature parity. Mods that change the game's program need those changes ported one by one. No mod files go in the repo or a published build, and the Steam ownership check still applies. Until then, don't type unit, side or file names into the code where EA's reads them from data, because that would break mods
 
 ## Different on purpose
 
@@ -79,8 +71,8 @@ See the README's [intentional differences](README.md#intentional-differences). D
 | Upgrades, hordes, guns that speed up | `Code/Logic/Upgrades.cs` | `Upgrade.cpp`, `UpgradeModule.cpp`, `HordeUpdate.cpp`, `FiringTracker.cpp` | Ported for China, apart from add-ons |
 | Bunkers and houses | `Code/Logic/Garrison.cs` | `GarrisonContain.cpp`, `OpenContain.cpp` | Ported; firing points approximated |
 | Mines | `Code/Logic/Mines.cs` | `MinefieldBehavior.cpp`, `GenerateMinefieldBehavior.cpp`, `NeutonBlastBehavior.cpp` | Ported |
-| Computer opponent | `Code/Logic/Opponent.cs` | `AIPlayer.cpp`, `AISkirmishPlayer.cpp`, `AIStates.cpp`, `AIGuard.cpp` | Approximated, being replaced |
-| Scripts and teams | `Code/Data/ScriptFile.cs`, reading only | `ScriptEngine.cpp`, `ScriptConditions.cpp`, `ScriptActions.cpp`, `Scripts.cpp`, `Team.cpp`, `SidesList.cpp` | Missing, next |
+| Computer opponent | `Code/Logic/Opponent.cs`, `Orders.cs` | `AIPlayer.cpp`, `AISkirmishPlayer.cpp`, `AIStates.cpp`, `AIGuard.cpp` | Ported; bridges and several enemies missing |
+| Scripts and teams | `Code/Data/ScriptFile.cs`, `Code/Logic/Scripts.cs`, `Squads.cs` | `ScriptEngine.cpp`, `ScriptConditions.cpp`, `ScriptActions.cpp`, `Scripts.cpp`, `Team.cpp`, `SidesList.cpp` | Ported: everything China's scripts use, apart from what `Opponent.Ignored` lists |
 | Command bar | `Code/Data/Windows.cs`, `Interface.cs`, `Code/Game/CommandBar.cs` | `ControlBar*.cpp`, `GameWindowManagerScript.cpp`, `Image.cpp`, `GameText.cpp` | Ported for China; lettering uses Windows' fonts |
 | Radar and warnings | `Code/Game/Radar.cs` | `Radar.cpp`, `W3DRadar.cpp`, `Eva.cpp` | Ported; no fog or water |
 | Camera | `Code/Game/BattleCamera.cs` | `W3DView.cpp`, `LookAtXlat.cpp` | Ported, with intentional differences; no scrolling with the screen's edge or the right button |

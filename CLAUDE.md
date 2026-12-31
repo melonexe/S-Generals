@@ -94,6 +94,8 @@ Mounted files are at `mount://generalszh/<path in the archive, lower case>` plus
 
 - s&box has its own `Vector2` and `ParticleEffect`. Files in `Code/Data` and `Code/Logic` put `using System.Numerics;` *after* the `namespace` line, or they get s&box's `Vector2`. In `Code/Game` it is s&box's (`.x`, `.y`), and it converts to and from the other one.
 - The code restrictions refuse `MemoryMarshal`, `ZLibStream` and `Object.MemberwiseClone`, among others. Plain .NET accepts them, so passing the checks doesn't prove that s&box will compile it.
+- A public property that starts with a value worked out from a primary constructor's parameter doesn't compile in s&box. Use a readonly field.
+- To compile without touching a running game, copy `Code`, `ProjectSettings` and the `.sbproj` to a folder outside the repo and run `ProjectBuild.exe` on it, as for the mount above. Do this before every push.
 - Saving a file reloads code into the running game. Fields you just added are null or zero in a battle that is already going, which gives errors until the next start. Give new fields a meaning for zero where you can.
 - `ProjectSettings/Input.config` isn't read again while the editor is open, so a new action does nothing until then. `Input.Keyboard.Down( "mouse3" )` reads the middle button without one.
 - The editor's screenshot tool ignores `Camera.Viewport`.

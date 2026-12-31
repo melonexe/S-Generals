@@ -12,3 +12,9 @@ sealed class ArchiveData( string path ) : ResourceLoader<GeneralsZeroHourMount>
 		return Type == ResourceType.Binary ? bytes : Encoding.Latin1.GetString( bytes );
 	}
 }
+
+/// <summary>A file that lies beside the archives, as bytes.</summary>
+sealed class LooseData( string path ) : ResourceLoader<GeneralsZeroHourMount>
+{
+	protected override object Load() => Host.ReadLoose( path );
+}

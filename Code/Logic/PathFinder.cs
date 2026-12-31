@@ -56,6 +56,28 @@ public sealed class PathFinder
 		}
 	}
 
+	/// <summary>How far the playable area goes.</summary>
+	public Vector2 Size => new Vector2( width, height ) * MapFile.CellSize;
+
+	/// <summary>Every cell that can be reached from somewhere, to ask about many places at once.</summary>
+	public Func<Vector2, bool> Reach( Vector2 start )
+	{
+		var reached = new bool[blocked.Length];
+		var open = new Stack<int>();
+		if ( Cell( start ) is >= 0 and var first ) open.Push( first );
+		while ( open.TryPop( out var cell ) )
+		{
+			if ( reached[cell] ) continue;
+			reached[cell] = true;
+			int x = cell % width, y = cell / width;
+			if ( IsOpen( x - 1, y ) ) open.Push( cell - 1 );
+			if ( IsOpen( x + 1, y ) ) open.Push( cell + 1 );
+			if ( IsOpen( x, y - 1 ) ) open.Push( cell - width );
+			if ( IsOpen( x, y + 1 ) ) open.Push( cell + width );
+		}
+		return at => Cell( at ) is >= 0 and var cell && reached[cell];
+	}
+
 	public void Block( Unit building ) => Mark( building, 1 );
 	public void Unblock( Unit building ) => Mark( building, -1 );
 

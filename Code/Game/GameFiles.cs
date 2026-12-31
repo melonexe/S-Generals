@@ -45,8 +45,11 @@ public sealed class GameFiles
 
 	public GameRules Rules = new();
 	public AiRules Ai;
+	/// <summary>What the computer player does and when.</summary>
+	public ScriptFile Scripts;
 	readonly Dictionary<string, string> texts = new( StringComparer.OrdinalIgnoreCase );
 	Dictionary<string, CommandButton> buttons = new();
+	public Dictionary<string, CommandButton> Buttons => buttons;
 	Dictionary<string, Dictionary<int, string>> commandSets = new();
 	readonly Dictionary<string, InterfaceImage> images = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<(string Name, bool IsGrey), Texture> pictures = new();
@@ -138,6 +141,8 @@ public sealed class GameFiles
 
 		files.Rules = GameRules.Read( await Text( "data/ini/default/gamedata.ini" ), await Text( "data/ini/gamedata.ini" ), await Text( "data/ini/default/aidata.ini" ) );
 		files.Ai = AiRules.Read( await Text( "data/ini/default/aidata.ini" ) );
+		files.Scripts = new ScriptFile( await Load<byte[]>( "data/scripts/skirmishscripts.scb" )
+			?? throw new System.IO.FileNotFoundException( "The game's skirmish scripts are missing. If you had S& Generals before, copy its Mount folder into s&box again" ) );
 		foreach ( var block in IniFile.Read( await Text( "data/ini/multiplayer.ini" ) ).Where( x => x.Type == "MultiplayerColor" ) )
 			foreach ( var field in block.Fields.Where( x => x.Name == "RGBColor" ) ) files.Colors[block.Name] = ToColor( Rgba.Read( field ) );
 		files.buttons = CommandButton.ReadAll( await Text( "data/ini/default/commandbutton.ini" ) + "\n" + await Text( "data/ini/commandbutton.ini" ) );

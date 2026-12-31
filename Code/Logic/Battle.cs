@@ -157,7 +157,10 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	{
 		if ( unit.Inside is not null ) return;
 		var wasMoving = unit.Path.Count > 0;
-		unit.Path = unit.Locomotor is null ? new() : Paths.Find( unit.Position, goal );
+		// Someone still in the building they came from first goes out through its door
+		if ( unit.Locomotor is null ) unit.Path = new();
+		else if ( Paths.IsOpen( unit.Position ) || (unit.Exit ?? Paths.Nearest( unit.Position )) is not { } outside ) unit.Path = Paths.Find( unit.Position, goal );
+		else unit.Path = [outside, .. Paths.Find( outside, goal )];
 		if ( !wasMoving && unit.Path.Count > 0 ) SetOff?.Invoke( unit );
 	}
 
@@ -188,6 +191,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		unit.Advance = null;
 		(unit.Clearing, unit.ClearAt, unit.DisarmFrame) = (null, null, 0);
 		(unit.Work, unit.IsWorking, unit.Hauling, unit.Dock) = (null, false, false, null);
+		unit.Duty = null;
 		unit.Path.Clear();
 	}
 
@@ -201,6 +205,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			if ( !unit.Alive ) continue;
 			CheckHorde( unit );
 			CheckSpin( unit );
+			DoDuty( unit );
 			Fight( unit );
 			Drive( unit );
 			DoEnter( unit );
@@ -226,7 +231,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		if ( unit.Target is { Alive: false } or { Inside: not null } )
 		{
 			// Something shot at on the way is no reason to stop
-			if ( unit.Chase && unit.Advance is null ) Stop( unit );
+			if ( unit.Chase && unit.Advance is null && unit.Duty is null ) Stop( unit );
 			else
 			{
 				if ( unit.Chase ) unit.Path.Clear();
@@ -234,7 +239,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			}
 		}
 
-		if ( unit.Target is null && Frame >= unit.NextLookFrame && (!unit.Template.IgnoresEnemies || unit.Advance is not null) )
+		if ( unit.Target is null && Frame >= unit.NextLookFrame && unit.Duty is null or { Kind: Duty.Kinds.Follow } && (!unit.Template.IgnoresEnemies || unit.Advance is not null) )
 		{
 			unit.NextLookFrame = Frame + unit.Template.LookFrames;
 			unit.Target = FindTarget( unit );
@@ -378,7 +383,11 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		if ( !unit.Alive ) return;
 		damage = unit.Armor?.Adjust( weapon.DamageType, damage ) ?? damage;
 		unit.Health -= damage;
-		if ( damage > 0 && attacker.Team != unit.Team ) Attacked?.Invoke( unit );
+		if ( damage > 0 && attacker.Team != unit.Team )
+		{
+			(unit.Attacker, unit.HurtFrame) = (attacker, Frame);
+			Attacked?.Invoke( unit );
+		}
 		if ( unit.Alive )
 		{
 			if ( unit.Garrison.Count > 0 && IsTooDamaged( unit ) ) Evacuate( unit );
@@ -401,15 +410,17 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	/// <summary>The nearest enemy in sight that this unit can hurt. Team 0 is nobody's enemy.</summary>
 	Unit FindTarget( Unit unit )
 	{
-		if ( unit.Team == 0 ) return null;
+		if ( unit.Team == 0 || unit.Attitude == Attitude.Sleep ) return null;
+		if ( unit.Attitude >= Attitude.Normal && SharedTarget( unit ) is { } shared ) return shared;
 		var isComputer = Computers.Contains( unit.Team );
 		var sight = unit.Inside is { } shelter ? unit.Guns.Select( x => RangeOf( unit, x.Template ) ).DefaultIfEmpty().Max() + shelter.Radius
-			: unit.Template.VisionRange * (isComputer ? Rules.ComputerSight : Rules.PlayerSight);
+			: unit.Template.VisionRange * (isComputer ? Rules.ComputerSight * SightFor( unit, AiRules ) : Rules.PlayerSight);
 		var mustReach = !isComputer || unit.Locomotor is null || unit.Inside is not null;
-		return Units.Where( x => x.Alive && x.Inside is null && x.Team != 0 && x.Team != unit.Team && (!x.IsStructure || isComputer || unit.Template.AttacksBuildings || x.Garrison.Count > 0 || x.Template.KindOf.Contains( "FS_BASE_DEFENSE" )) )
+		// A passive one only hits back
+		return Preferred( unit, Units.Where( x => x.Alive && x.Inside is null && x.Team != 0 && x.Team != unit.Team && (unit.Attitude != Attitude.Passive || x == unit.Attacker) && (!x.IsStructure || isComputer || unit.Template.AttacksBuildings || x.Garrison.Count > 0 || x.Template.KindOf.Contains( "FS_BASE_DEFENSE" )) )
 			.Select( x => (Unit: x, Distance: GapFrom( unit, x )) )
 			.Where( x => x.Distance <= sight && BestGun( unit, x.Unit ) is { } gun && (!mustReach || x.Distance <= RangeOf( unit, gun.Template ) - RangeMargin) )
-			.OrderBy( x => x.Distance ).FirstOrDefault().Unit;
+			.OrderBy( x => x.Distance ) );
 	}
 
 	/// <summary>The gun that would hurt the target most, out of those ready to shoot if any are.</summary>
@@ -450,7 +461,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		{
 			var offset = gathers ? Vector2.Zero : unit.Position - center;
 			if ( offset.Length() > 6 * unit.Radius ) offset = Vector2.Normalize( offset ) * 6 * unit.Radius;
-			Move( unit, FreeSpot( unit, goal + offset, taken ) );
+			Send( unit, FreeSpot( unit, goal + offset, taken ) );
 		}
 	}
 
@@ -475,6 +486,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		if ( unit.Locomotor is not { } locomotor || unit.Inside is not null ) return;
 
 		var goalSpeed = 0f;
+		var topSpeed = MathF.Min( locomotor.Speed, unit.Duty?.Trail?.Speed ?? float.MaxValue );
 		if ( unit.Path.Count > 0 )
 		{
 			var next = unit.Path[0];
@@ -490,7 +502,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 				var direction = next - unit.Position;
 				var turn = AngleBetween( unit.Angle, MathF.Atan2( direction.Y, direction.X ) );
 				unit.Angle = Normalize( unit.Angle + Math.Clamp( turn, -locomotor.TurnRate, locomotor.TurnRate ) );
-				goalSpeed = (1 - MathF.Min( 1, MathF.Abs( turn ) / (MathF.PI / 4) )) * locomotor.Speed;
+				goalSpeed = (1 - MathF.Min( 1, MathF.Abs( turn ) / (MathF.PI / 4) )) * topSpeed;
 
 				var left = direction.Length();
 				for ( var i = 1; i < unit.Path.Count; i++ ) left += Vector2.Distance( unit.Path[i - 1], unit.Path[i] );

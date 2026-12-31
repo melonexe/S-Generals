@@ -25,9 +25,9 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Base defences | The Gatling Cannon shoots while there's enough power. Without it, defences go dark under a lightning icon, and the officer says so. Soldiers can go into Bunkers and empty houses, shoot from inside and be sent out again. Checked in s&box, apart from houses, which are only tested outside it, and the sounds, which haven't been checked by ear |
 | Mines | China's land mines and neutron mines, bought at a building, checked in s&box: they blink, go off under enemies and can be cleared with a dozer. Growing back, draining after the building is gone and what neutron mines do are tested outside it. Their explosions aren't drawn yet, and an empty vehicle can't be taken over |
 | Radar | China's, bought at the command centre, works in s&box: the map, units, what the camera sees, looking around by clicking it and the warning when you're attacked. Losing it with its building or without enough power is tested outside s&box. The warning sounds haven't been checked by ear |
-| Upgrades | China's Chain Guns, Black Napalm, Uranium Shells, Nuclear Tanks and Nationalism, tested outside s&box with the original's data; Chain Guns also researched in s&box. The opponent buys them when it has money to spare |
+| Upgrades | China's Chain Guns, Black Napalm, Uranium Shells, Nuclear Tanks and Nationalism, tested outside s&box with the original's data; Chain Guns also researched in s&box. |
 | Hordes and Gattling guns that speed up | Tested outside s&box; the marker under units in a horde isn't shown yet |
-| Computer opponent | Tested outside s&box, where it beats a player who does nothing in about 4 minutes, and seen attacking in s&box. It uses the original's base plan and build delays, but its decisions are this project's own for now, as listed below |
+| Computer opponent | Runs the original's own skirmish scripts from your install: they decide what it builds, which teams it trains, when it attacks and what it guards. Tested outside s&box, where it beats a player who does nothing in about 6 minutes on normal, 10 on easy and 5 on hard, and one just like it in about 14. In s&box it was seen building its base, gathering supplies and training its first teams |
 | Terrain | Shown in s&box, with one kind of ground fading into the next as the map says; some cliffs look stretched |
 | Team colours | Work in s&box, in the original's blue for you and red for the opponent |
 | Winning and losing | Works in s&box, by the original's rule for skirmishes |
@@ -38,7 +38,6 @@ The rule for this project is to port behaviour from EA's source and read values 
 
 **Invented here, although the original has its own answer**
 
-- The computer opponent: which building comes after the base plan's first ones, what its attacks are made of, when it buys upgrades, where it gathers and whom it attacks. The original decides these with `SkirmishScripts.scb`, which is in the installed game, run by `ScriptEngine.cpp`, `AIPlayer.cpp` and `AISkirmishPlayer.cpp`. China's part alone has 316 scripts and 116 attack teams. This is next to be replaced
 - Finding a way: a plain search over map cells that ignores how wide a unit is. Units that overlap push each other apart. The original's `AIPathfind.cpp` reserves cells for each unit instead
 - Every ground unit moves by the rules for legs. `Locomotor.cpp` has others for wheels and treads
 - The look of tracers, rally lines and the selection box, and a limit of one mine message every 10 seconds
@@ -46,6 +45,7 @@ The rule for this project is to port behaviour from EA's source and read values 
 **Simplified from the source**
 
 - Three or more units of a kind move in columns in the original; here they keep their places around the nearest one
+- The computer opponent skips what its scripts ask of things that aren't made yet: special powers, aircraft, capturing, hacking, and what goes on Overlords and Helixes. It never repairs bridges, and doesn't split up several opponents over several enemies. Units that guard look around their area all the time instead of only when something has just gone in or out
 - Supply trucks load beside a building instead of driving to the points inside its model
 - Soldiers in a building shoot from its edge instead of from the points in its model
 - Units don't hit back at an attacker out of their own reach, and don't check whether something blocks their view
@@ -71,7 +71,7 @@ The rules of the game follow the original. These changes were asked for, to make
 
 ## What's missing
 
-- A choice of side, map and difficulty, more than one opponent, and the original's skirmish scripts
+- A menu for choosing a side, a map and a difficulty, and more than one opponent. Until then, the difficulty is set by `Difficulty` on the `Battle` object in the scene
 - America's and the GLA's economies: aircraft, Chinooks, workers, tunnels and the black market
 - The other upgrades, such as capturing and the Overlord's add-ons, and those of the other sides
 - Experience, generals' points and special powers
@@ -113,7 +113,7 @@ No game files are included here, and none will be added. The mount loads them on
 These steps come from reading the engine's source and have not been tried from start to finish.
 
 1. Install Zero Hour through Steam.
-2. Copy the `Mount` folder into the `mounts` folder of your s&box install.
+2. Copy the `Mount` folder into the `mounts` folder of your s&box install. Do this again after an update that changes it; the last one was on 31 December 2026, for the computer opponent's scripts.
 3. Restart s&box, open this project and press Play. The map is set by `MapName` on the `Battle` object in the scene.
 
 ## Layout

@@ -69,6 +69,8 @@ public sealed partial class Unit
 	/// <summary>True while a truck fetches supplies by itself.</summary>
 	public bool Hauling;
 	internal Unit Dock, PreferredDock, Docker;
+	/// <summary>Just outside the door of the building it was made in.</summary>
+	internal Vector2? Exit;
 	internal int NextDockFrame;
 
 	public Vector2 ToWorld( Vector2 local ) => Position + Facing * local.X + new Vector2( -Facing.Y, Facing.X ) * local.Y;
@@ -118,14 +120,16 @@ public sealed partial class Battle
 	/// <summary>Building, dozer.</summary>
 	public event Action<Unit, Unit> Built;
 	public event Action<Unit> Trained;
+	/// <summary>Building, unit. Every unit that comes out of a building, the free ones too.</summary>
+	public event Action<Unit, Unit> Produced;
 	/// <summary>Truck, amount.</summary>
 	public event Action<Unit, int> Earned;
 
 	readonly Dictionary<int, int> money = new();
 	public int MoneyOf( int team ) => money.GetValueOrDefault( team, Rules.StartingCash );
-	void Pay( int team, int amount ) => money[team] = MoneyOf( team ) + amount;
+	internal void Pay( int team, int amount ) => money[team] = MoneyOf( team ) + amount;
 
-	IEnumerable<Unit> Owned( int team ) => Units.Where( x => x.Alive && x.Team == team );
+	internal IEnumerable<Unit> Owned( int team ) => Units.Where( x => x.Alive && x.Team == team );
 	public int Count( string name, int team ) => Owned( team ).Count( x => !x.IsUnderConstruction && x.Template.Name.Equals( name, StringComparison.OrdinalIgnoreCase ) );
 
 	public (int Made, int Used) PowerOf( int team )
@@ -204,6 +208,12 @@ public sealed partial class Battle
 		var way = Paths.Find( dozer.Position, position );
 		if ( Vector2.Distance( way.LastOrDefault( dozer.Position ), position ) > reach ) return PlaceAnswer.NoWay;
 
+		StartBuilding( dozer, what, position, angle );
+		return PlaceAnswer.Ok;
+	}
+
+	internal Unit StartBuilding( Unit dozer, ObjectTemplate what, Vector2 position, float angle )
+	{
 		Pay( dozer.Team, -what.BuildCost );
 		var building = Create( what, dozer.Team, position, angle, 0 );
 		foreach ( var other in Units.Where( x => x.Alive && x != dozer && x.Locomotor is not null && building.DistanceTo( x.Position ) < x.Radius ).ToArray() )
@@ -212,7 +222,14 @@ public sealed partial class Battle
 			Go( other, position + (away.LengthSquared() > 0.01f ? Vector2.Normalize( away ) : Vector2.UnitX) * (building.Radius + other.Radius * 2) );
 		}
 		Help( dozer, building );
-		return PlaceAnswer.Ok;
+		return building;
+	}
+
+	/// <summary>Whether an enemy, or something of an enemy's, is where a building would go.</summary>
+	internal bool IsEnemyInWay( ObjectTemplate what, Vector2 position, float angle, int team )
+	{
+		var building = new Unit { Template = what, Position = position, Angle = angle };
+		return Units.Any( x => x.Alive && x.Inside is null && x.Team != team && x.Team != 0 && Overlap( building, x ) );
 	}
 
 	/// <summary>Sends a dozer to finish or repair one of its side's buildings.</summary>
@@ -372,6 +389,7 @@ public sealed partial class Battle
 		var economy = building.Template.Economy;
 		var unit = Create( what, building.Team, building.ToWorld( economy.CreatePoint ?? Vector2.Zero ), building.Angle, 100 );
 		if ( unit.Locomotor is null ) return unit;
+		Produced?.Invoke( building, unit );
 
 		// The natural rally point is at the building's edge, so go on until the ground is open
 		var local = economy.RallyPoint;
@@ -380,6 +398,7 @@ public sealed partial class Battle
 		for ( var i = 0; i < 10 && building.DistanceTo( building.ToWorld( local ) ) < unit.Radius; i++ ) local += direction * MapFile.CellSize / 2;
 
 		var outside = building.ToWorld( local );
+		unit.Exit = outside;
 		unit.Path = new() { outside };
 		if ( building.Rally is { } rally ) unit.Path.AddRange( Paths.Find( outside, rally ) );
 		unit.Hauling = what.Economy.IsTruck;
@@ -417,14 +436,15 @@ public sealed partial class Battle
 			return;
 		}
 
-		if ( truck.Path.Count > 0 ) return;
 		if ( dock.DistanceTo( truck.Position ) > truck.Radius * DockReach )
 		{
-			if ( Frame < truck.NextPathFrame ) return;
+			if ( truck.Path.Count > 0 || Frame < truck.NextPathFrame ) return;
 			truck.NextPathFrame = Frame + IniFile.FramesPerSecond;
 			Go( truck, dock.Position );
 			return;
 		}
+		// Beside it is near enough, or trucks in a narrow gap would push each other about for ever
+		truck.Path.Clear();
 
 		// One truck at a time
 		var delay = dock.Template.Economy.IsSupplySource ? economy.SourceDelay : economy.CenterDelay;

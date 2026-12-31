@@ -41,6 +41,9 @@ public sealed class BattleGame : Component
 	/// <summary>How far the view goes out, in times the original's furthest height.</summary>
 	[Property, Range( 1, 4 )] public float FurthestZoom { get; set; } = 2;
 
+	/// <summary>How hard the computer player is to beat.</summary>
+	[Property] public Difficulty Difficulty { get; set; } = Difficulty.Normal;
+
 	sealed class View
 	{
 		public GameObject Object;
@@ -220,7 +223,7 @@ public sealed class BattleGame : Component
 		}
 
 		AddBase( Player, StartOf( map, 1 ) );
-		opponent = new Opponent( battle, files.Ai, AddBase( Enemy, StartOf( map, 2 ) ), Random.Shared.Next() );
+		opponent = new Opponent( battle, map, files.Ai, files.Scripts, files.Buttons, AddBase( Enemy, StartOf( map, 2 ) ), Difficulty, Random.Shared.Next() );
 		viewpoint.Begin( StartOf( map, 1 ) );
 	}
 
