@@ -32,7 +32,7 @@ public sealed class WeaponTemplate
 	public float PrimaryDamage, PrimaryDamageRadius, SecondaryDamage, SecondaryDamageRadius;
 	public float AttackRange, MinimumAttackRange, ScatterRadius, AimDelta;
 	public float Speed = 999999;
-	public string DamageType = "EXPLOSION", ProjectileObject, FireSound, FireFX;
+	public string DamageType = "EXPLOSION", ProjectileObject, FireSound, FireFX, DetonationFX, DeathType = "NORMAL";
 	public int ClipSize, ClipReloadFrames, MinShotDelay, MaxShotDelay, PreAttackDelay;
 	public bool AntiGround = true, AntiAirborneVehicle, AntiAirborneInfantry;
 
@@ -59,6 +59,8 @@ public sealed class WeaponTemplate
 				case "ProjectileObject": ProjectileObject = field.Text; break;
 				case "FireSound": FireSound = field.Text; break;
 				case "FireFX": FireFX = field.Text; break;
+				case "ProjectileDetonationFX": DetonationFX = field.Text; break;
+				case "DeathType": DeathType = field.Text.ToUpperInvariant(); break;
 				case "ClipSize": ClipSize = field.Integer; break;
 				case "ClipReloadTime": ClipReloadFrames = field.Frames; break;
 				case "PreAttackDelay": PreAttackDelay = field.Frames; break;

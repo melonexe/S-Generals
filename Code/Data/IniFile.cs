@@ -83,7 +83,7 @@ public static class IniFile
 				var block = open.Pop();
 				if ( open.Count == 0 ) yield return block;
 			}
-			else if ( open.Count == 0 || (nested.Contains( words[0] ) && !IsTurretName( words )) )
+			else if ( open.Count == 0 || (nested.Contains( words[0] ) && !IsTurretName( words )) || (words.Length == 1 && open.Peek().Type.Equals( "FXList", StringComparison.OrdinalIgnoreCase )) )
 			{
 				var block = new Block( words[0], words[1..], new(), new() );
 				if ( open.Count > 0 ) open.Peek().Children.Add( block );

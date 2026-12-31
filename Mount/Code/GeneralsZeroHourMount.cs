@@ -43,7 +43,8 @@ public sealed class GeneralsZeroHourMount : BaseGameMount
 				context.Add( ResourceType.Text, path, new ArchiveData( path ) );
 			else if ( path.EndsWith( ".map" ) )
 				context.Add( ResourceType.Binary, path, new ArchiveData( path ) );
-
+			else if ( path.StartsWith( "data/audio/sounds/" ) && path.EndsWith( ".wav" ) )
+				context.Add( ResourceType.Sound, path, new ArchiveSound( path ) );
 			else if ( path.EndsWith( ".w3d" ) )
 			{
 				// Animations share the extension, and load with the models that use their skeleton

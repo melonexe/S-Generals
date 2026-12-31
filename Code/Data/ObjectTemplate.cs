@@ -48,7 +48,11 @@ public sealed class ObjectTemplate
 	public List<ModelState> States = new();
 	HashSet<string> ignored = new();
 
-	bool ownWeapons, ownArmor, ownModel;
+	/// <summary>What the object's own sounds are called, such as VoiceMove or SoundMoveStart.</summary>
+	public Dictionary<string, string> Sounds = new( StringComparer.OrdinalIgnoreCase );
+	public List<Death> Deaths = new();
+
+	bool ownWeapons, ownArmor, ownModel, ownDeaths;
 
 	public ModelState StateFor( IEnumerable<string> conditions ) => ModelState.Best( States, conditions.Where( x => !ignored.Contains( x ) ).ToHashSet() );
 
@@ -88,8 +92,11 @@ public sealed class ObjectTemplate
 		KindOf = new( KindOf, KindOf.Comparer ),
 		Locomotors = new( Locomotors, Locomotors.Comparer ),
 		WeaponSets = new( WeaponSets ),
-		ArmorSets = new( ArmorSets )
+		ArmorSets = new( ArmorSets ),
+		Sounds = new( Sounds, Sounds.Comparer ),
+		Deaths = new( Deaths )
 	};
+
 	void Read( IniFile.Block block )
 	{
 		foreach ( var field in block.Fields )
@@ -106,6 +113,7 @@ public sealed class ObjectTemplate
 				case "geometryminorradius": MinorRadius = field.Number; break;
 				case "geometryheight": Height = field.Number; break;
 				case "locomotor": Locomotors[field.Text] = field.Values.Skip( 1 ).ToArray(); break;
+				case var name when (name.StartsWith( "voice" ) || name.StartsWith( "sound" )) && field.Values.Length > 0: Sounds[name] = field.Text; break;
 			}
 		}
 
@@ -136,6 +144,12 @@ public sealed class ObjectTemplate
 					ignored = child.Fields.Where( x => x.Name.Equals( "IgnoreConditionStates", StringComparison.OrdinalIgnoreCase ) ).SelectMany( x => x.Values ).Select( x => x.ToUpperInvariant() ).ToHashSet();
 					break;
 				case "behavior":
+					if ( Death.Read( child ) is { } death )
+					{
+						if ( !ownDeaths ) Deaths.Clear();
+						ownDeaths = true;
+						Deaths.Add( death );
+					}
 					if ( child.Children.FirstOrDefault( x => x.Type.Equals( "Turret", StringComparison.OrdinalIgnoreCase ) ) is { } turret ) ReadTurret( turret );
 					break;
 			}

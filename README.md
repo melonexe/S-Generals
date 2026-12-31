@@ -8,14 +8,15 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 
 | Part | State |
 |---|---|
-| Reading archives, models, units, weapons and maps | Tested outside s&box on a full Zero Hour install; all 150 maps read |
+| Reading archives, models, units, weapons, sounds and maps | Tested outside s&box on a full Zero Hour install; all 150 maps and 8,475 sound files read |
 | Moving, finding a path, shooting, damage and armour | Tested with the original's unit data outside s&box, and in s&box on the test field |
 | Selecting units and giving orders with the mouse | Written; the mouse buttons themselves are not tested yet |
 | Showing the original's textures, models and maps in s&box | Works in the s&box editor on Alpine Assault; other maps not tried there |
 | Steam ownership check | Lets an owner in; not tried on an account without the game |
 | Unit animation and turning turrets | Works in s&box for the Crusader, Battlemaster, Ranger and Red Guard; other units not tried there |
 | Muzzle flashes | Hidden between shots; the moment of the flash has not been looked at on screen yet |
-| Sound, blended terrain, team colours, water, aircraft, bases | Not started |
+| Weapon, explosion, engine, voice and death sounds | Play in s&box for the same four units; the levels haven't been compared with the original by ear |
+| Music, blended terrain, team colours, water, aircraft, bases | Not started |
 
 ## Trying it
 

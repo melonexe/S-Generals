@@ -12,6 +12,9 @@ namespace SGenerals;
 // shortcut: one player against a side that only defends itself, add an opponent and multiplayer once bases can be built
 public sealed class BattleGame : Component
 {
+	/// <summary>The team this player controls.</summary>
+	public const int Player = 1;
+
 	[Property] public string MapName { get; set; } = "alpine assault";
 	[Property] public CameraComponent Camera { get; set; }
 
@@ -26,6 +29,7 @@ public sealed class BattleGame : Component
 
 	GameFiles files;
 	Battle battle;
+	BattleSounds sounds;
 	readonly Dictionary<Unit, View> views = new();
 	readonly List<(Vector3 From, Vector3 To, float Until)> tracers = new();
 	readonly HashSet<Unit> selected = new();
@@ -60,10 +64,27 @@ public sealed class BattleGame : Component
 		AddModel( "Terrain", TerrainMesh.Build( map, files.TerrainTexture ), Vector3.Zero, 0 );
 
 		battle = new Battle( map, files.Weapons, files.Armors, files.Locomotors );
-		battle.Fired += ( unit, _, at ) => tracers.Add( (GroundPoint( unit.Position ) + Vector3.Up * unit.Template.Height * 0.8f, GroundPoint( at ) + Vector3.Up * 5, Time.Now + 0.08f) );
-		battle.Died += unit =>
+		sounds = new BattleSounds( files, new GameObject( GameObject, true, "Ear" ).AddComponent<AudioListener>() );
+		battle.Fired += ( unit, weapon, at ) =>
 		{
-			if ( views.Remove( unit, out var view ) ) Bury( view );
+			var from = GroundPoint( unit.Position );
+			tracers.Add( (from + Vector3.Up * unit.Template.Height * 0.8f, GroundPoint( at ) + Vector3.Up * 5, Time.Now + 0.08f) );
+			var delay = weapon.PreAttackDelay / (float)IniFile.FramesPerSecond;
+			sounds.Play( weapon.FireSound, unit.Team, from, delay: delay );
+			sounds.PlayEffect( weapon.FireFX, unit.Team, from, delay );
+		};
+		battle.Landed += ( weapon, at ) => sounds.PlayEffect( weapon.DetonationFX, 0, GroundPoint( at ) );
+		battle.SetOff += unit => sounds.PlayOwn( unit, unit.Health <= unit.Template.MaxHealth * 0.1f ? "SoundMoveStartDamaged" : "SoundMoveStart", GroundPoint( unit.Position ) );
+		battle.Died += ( unit, type ) =>
+		{
+			var stay = 0f;
+			foreach ( var death in Death.Pick( unit.Template.Deaths, type, Random.Shared ) )
+			{
+				var delay = death.Delay / (float)IniFile.FramesPerSecond;
+				if ( death.IsSlow ) stay = delay;
+				foreach ( var (when, effects) in death.Phases ) sounds.PlayEffect( Random.Shared.FromArray( effects ), unit.Team, GroundPoint( unit.Position ), when * delay );
+			}
+			if ( views.Remove( unit, out var view ) ) Bury( view, stay );
 			selected.Remove( unit );
 		};
 
@@ -124,11 +145,12 @@ public sealed class BattleGame : Component
 
 	/// <summary>Leaves a unit's body or a building's ruins behind when the original has them.</summary>
 	// shortcut: bodies vanish after a few seconds, the original sinks them into the ground
-	void Bury( View view )
+	void Bury( View view, float stay )
 	{
 		view.Model?.Update( battle.Frame );
 		if ( view.Model?.Shows( "RUBBLE" ) == true ) return;
 		if ( view.Model?.Shows( "DYING" ) == true ) dead.Add( (view.Model, view.Object, Time.Now + 5) );
+		else if ( view.Model is not null ) dead.Add( (view.Model, view.Object, Time.Now + stay) );
 		else view.Object.Destroy();
 	}
 
@@ -217,6 +239,7 @@ public sealed class BattleGame : Component
 		var look = Rotation.From( 50, 90, 0 );
 		Camera.WorldRotation = look;
 		Camera.WorldPosition = focus - look.Forward * zoom;
+		sounds.Listen( focus, Camera.WorldPosition );
 	}
 
 	void TakeOrders()
@@ -246,11 +269,19 @@ public sealed class BattleGame : Component
 		var chosen = units.ToArray();
 		selected.Clear();
 		selected.UnionWith( chosen );
+		Say( "VoiceSelect" );
+	}
+
+	/// <summary>One unit answers for the whole group.</summary>
+	void Say( string voice )
+	{
+		if ( selected.FirstOrDefault( x => x.Template.Sounds.ContainsKey( voice ) ) is { } unit ) sounds.PlayOwn( unit, voice, GroundPoint( unit.Position ) );
 	}
 
 	void Order( Unit enemy )
 	{
 		foreach ( var unit in selected ) battle.Attack( unit, enemy );
+		Say( "VoiceAttack" );
 	}
 
 	/// <summary>Sends the group in a block, so they don't all head for one point.</summary>
@@ -260,6 +291,7 @@ public sealed class BattleGame : Component
 		var spacing = selected.Max( x => x.Radius ) * 2.2f;
 		foreach ( var (unit, i) in selected.Select( ( x, i ) => (x, i) ) )
 			battle.Move( unit, new Vector2( goal.x + (i % side - (side - 1) / 2f) * spacing, goal.y + (i / side - (side - 1) / 2f) * spacing ) );
+		Say( "VoiceMove" );
 	}
 
 	Vector2 OnScreen( Unit unit )

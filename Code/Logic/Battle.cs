@@ -97,7 +97,11 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 
 	/// <summary>Shooter, weapon, where it lands.</summary>
 	public event Action<Unit, WeaponTemplate, Vector2> Fired;
-	public event Action<Unit> Died;
+	/// <summary>Where a shell or rocket hits. Bullets don't have one.</summary>
+	public event Action<WeaponTemplate, Vector2> Landed;
+	/// <summary>Who, and the original's word for how, such as BURNED.</summary>
+	public event Action<Unit, string> Died;
+	public event Action<Unit> SetOff;
 
 	readonly record struct Shot( int Frame, Unit Shooter, Unit Target, Vector2 Position, WeaponTemplate Weapon );
 	readonly List<Shot> shots = new();
@@ -129,6 +133,7 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 	{
 		(unit.Target, unit.Chase) = (null, false);
 		unit.Path = unit.Locomotor is null ? new() : Paths.Find( unit.Position, goal );
+		if ( unit.Path.Count > 0 ) SetOff?.Invoke( unit );
 	}
 
 	public void Attack( Unit unit, Unit target )
@@ -186,7 +191,9 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 		{
 			if ( !unit.Chase || unit.Locomotor is null ) return;
 			if ( Frame < unit.NextPathFrame ) return;
+			var wasMoving = unit.Path.Count > 0;
 			unit.Path = Paths.Find( unit.Position, target.Position );
+			if ( !wasMoving && unit.Path.Count > 0 ) SetOff?.Invoke( unit );
 			unit.NextPathFrame = Frame + IniFile.FramesPerSecond;
 			return;
 		}
@@ -259,10 +266,11 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 	{
 		var weapon = shot.Weapon;
 		var position = shot.Target?.Position ?? shot.Position;
+		if ( weapon.ProjectileObject is not null ) Landed?.Invoke( weapon, position );
 		var radius = MathF.Max( weapon.PrimaryDamageRadius, weapon.SecondaryDamageRadius );
 		if ( radius <= 0 )
 		{
-			if ( shot.Target is not null ) Hurt( shot.Target, weapon.PrimaryDamage, weapon.DamageType );
+			if ( shot.Target is not null ) Hurt( shot.Target, weapon.PrimaryDamage, weapon );
 			return;
 		}
 
@@ -276,17 +284,17 @@ public sealed class Battle( MapFile map, Dictionary<string, WeaponTemplate> weap
 				var affected = victim.Team == shot.Shooter.Team ? weapon.HurtsAllies : victim.Team == 0 ? weapon.HurtsNeutrals : weapon.HurtsEnemies;
 				if ( !affected ) continue;
 			}
-			Hurt( victim, distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage, weapon.DamageType );
+			Hurt( victim, distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage, weapon );
 		}
 	}
 
-	void Hurt( Unit unit, float damage, string type )
+	void Hurt( Unit unit, float damage, WeaponTemplate weapon )
 	{
 		if ( !unit.Alive ) return;
-		unit.Health -= unit.Armor?.Adjust( type, damage ) ?? damage;
+		unit.Health -= unit.Armor?.Adjust( weapon.DamageType, damage ) ?? damage;
 		if ( unit.Alive ) return;
 		if ( unit.Locomotor is null ) Paths.Unblock( unit );
-		Died?.Invoke( unit );
+		Died?.Invoke( unit, weapon.DeathType );
 	}
 
 	/// <summary>The nearest enemy in sight that this unit can hurt. Team 0 is nobody's enemy.</summary>
