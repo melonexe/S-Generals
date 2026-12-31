@@ -13,7 +13,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Selecting units and giving orders with the mouse | Written; the mouse buttons themselves are not tested yet |
 | Showing the original's textures, models and maps in s&box | Works in the s&box editor on Alpine Assault; other maps not tried there |
 | Steam ownership check | Lets an owner in; not tried on an account without the game |
-| Camera | The original's slope, height, angle of view, zoom and scrolling speed, with its values read from the installed game. Seen in s&box |
+| Camera | The original's slope, starting height, angle of view and scrolling speed, with its values read from the installed game, and the changes listed under intentional differences. Checked in s&box from a script, not yet with a real mouse |
 | Unit animation and turning turrets | Works in s&box for the Crusader, Battlemaster, Ranger and Red Guard; other units not tried there |
 | Muzzle flashes | Hidden between shots; the moment of the flash has not been looked at on screen yet |
 | Weapon, explosion, engine, voice and death sounds | Play in s&box for the same four units; the levels haven't been compared with the original by ear |
@@ -55,7 +55,7 @@ The rule for this project is to port behaviour from EA's source and read values 
 - Animations change at once, without the original's in-between ones, and ones that should play forwards and back start over instead
 - Buildings without power are drawn at half brightness; the original subtracts a fixed amount
 - Some cliffs are stretched, and sounds have no attack or decay
-- The 3D view fills the whole screen behind the command bar; the original fits it into the top 80%. The view can't be turned, or scrolled with the screen's edge or by dragging the right button
+- The 3D view fills the whole screen behind the command bar; the original fits it into the top 80%. The view can't be scrolled with the screen's edge or by dragging the right button
 
 **Not in EA's source release**
 
@@ -65,7 +65,9 @@ The rule for this project is to port behaviour from EA's source and read values 
 
 The rules of the game follow the original. These changes were asked for, to make it nicer to play.
 
-- None yet. A smoother camera that goes out further is next
+- The camera glides when it moves, turns and zooms, the same at any frame rate. The original changes its speed at once, and its height in 30 steps a second and only after it stops scrolling
+- Holding the middle mouse button pulls the ground along with the mouse. The original turns the view with that button, which is now Alt and the middle button. A quick middle click still puts the view back
+- The view goes out to twice the original's furthest height, set by `FurthestZoom` on the `Battle` object in the scene. A battle still starts at the original's height
 
 ## What's missing
 
@@ -98,7 +100,8 @@ Open the project in s&box and press Play. Without Zero Hour on Steam you get a s
 - Radar: left click to look there, right click to send the selected units there
 - The red button with an arrow lowers the bar, and the crossed tools find a dozer with nothing to do
 - Placing a building: click to put it down, drag before letting go to turn it, right click to stop
-- W, A, S, D: move the camera
+- W, A, S, D, or hold the middle mouse button and drag: move the camera
+- Alt and drag with the middle mouse button: turn the camera. A quick middle click puts it back
 - Mouse wheel: zoom
 
 ## You need your own copy

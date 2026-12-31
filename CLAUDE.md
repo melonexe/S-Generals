@@ -95,6 +95,7 @@ Mounted files are at `mount://generalszh/<path in the archive, lower case>` plus
 - s&box has its own `Vector2` and `ParticleEffect`. Files in `Code/Data` and `Code/Logic` put `using System.Numerics;` *after* the `namespace` line, or they get s&box's `Vector2`. In `Code/Game` it is s&box's (`.x`, `.y`), and it converts to and from the other one.
 - The code restrictions refuse `MemoryMarshal`, `ZLibStream` and `Object.MemberwiseClone`, among others. Plain .NET accepts them, so passing the checks doesn't prove that s&box will compile it.
 - Saving a file reloads code into the running game. Fields you just added are null or zero in a battle that is already going, which gives errors until the next start. Give new fields a meaning for zero where you can.
+- `ProjectSettings/Input.config` isn't read again while the editor is open, so a new action does nothing until then. `Input.Keyboard.Down( "mouse3" )` reads the middle button without one.
 - The editor's screenshot tool ignores `Camera.Viewport`.
 - s&box is Z up and in inches, and so are the original's coordinates as we use them: one original unit is one s&box unit. A map cell is 10 units.
 - The project's files use tabs, CRLF line endings and spaces inside parentheses. See `.editorconfig`.

@@ -35,16 +35,15 @@ Easy to miss in the source:
 
 ## Next, in order
 
-1. The camera, as asked for by the owner: smooth moving and zooming, dragging with the middle mouse button, and zooming out further
-2. The computer opponent, as above
-3. Finding a way, from `AIPathfind.cpp`
-4. Driving with wheels and treads, from `Locomotor.cpp`
-5. The rest of the README's [guesses and approximations](README.md#guesses-and-approximations)
-6. The Overlord's add-ons, capturing buildings and unmanned vehicles, and Speaker Towers
-7. Experience, generals' points and special powers
-8. A choice of side, map and difficulty, then America's and the GLA's economies
-9. Music, looping sounds, speech, particle effects, water, bridges and roads, aircraft, fog of war
-10. Menus and mouse pointers, missions, multiplayer
+1. The computer opponent, as above
+2. Finding a way, from `AIPathfind.cpp`
+3. Driving with wheels and treads, from `Locomotor.cpp`
+4. The rest of the README's [guesses and approximations](README.md#guesses-and-approximations)
+5. The Overlord's add-ons, capturing buildings and unmanned vehicles, and Speaker Towers
+6. Experience, generals' points and special powers
+7. A choice of side, map and difficulty, then America's and the GLA's economies
+8. Music, looping sounds, speech, particle effects, water, bridges and roads, aircraft, fog of war
+9. Menus and mouse pointers, missions, multiplayer
 
 ## Different on purpose
 
@@ -53,6 +52,7 @@ See the README's [intentional differences](README.md#intentional-differences). D
 ## Known bugs and doubts
 
 - Some cliffs look stretched.
+- From furthest out, a turned view in a corner of the map can show a sliver of nothing past the ground's edge.
 - Units can push each other around in crowds, and wide ones can squeeze through gaps, because finding a way ignores their width.
 - Never checked: the README's install steps from start to finish, an account that doesn't own the game, maps other than Alpine Assault in s&box, sounds by ear, and the interface next to the running original.
 - Written since the last look in s&box, so only tested outside it: choosing targets, moving in groups, leaving a garrison and what idle dozers do.
@@ -82,7 +82,7 @@ See the README's [intentional differences](README.md#intentional-differences). D
 | Scripts and teams | none | `ScriptEngine.cpp`, `ScriptConditions.cpp`, `ScriptActions.cpp`, `Scripts.cpp`, `Team.cpp`, `SidesList.cpp` | Missing, next |
 | Command bar | `Code/Data/Windows.cs`, `Interface.cs`, `Code/Game/CommandBar.cs` | `ControlBar*.cpp`, `GameWindowManagerScript.cpp`, `Image.cpp`, `GameText.cpp` | Ported for China; lettering uses Windows' fonts |
 | Radar and warnings | `Code/Game/Radar.cs` | `Radar.cpp`, `W3DRadar.cpp`, `Eva.cpp` | Ported; no fog or water |
-| Camera | `Code/Game/BattleCamera.cs` | `W3DView.cpp`, `LookAtXlat.cpp` | Ported; can't be turned yet |
+| Camera | `Code/Game/BattleCamera.cs` | `W3DView.cpp`, `LookAtXlat.cpp` | Ported, with intentional differences; no scrolling with the screen's edge or the right button |
 | Sounds | `Code/Data/AudioEvent.cs`, `Code/Game/BattleSounds.cs` | `GameAudio.cpp`, `GameSounds.cpp`, `MilesAudioManager.cpp` | Ported; no loops, music or attack and decay |
 | Dying | `Code/Data/Death.cs` | `SlowDeathBehavior.cpp`, `InstantDeathBehavior.cpp` | Approximated |
 | Winning and losing | `Code/Logic/Battle.cs` | `VictoryConditions.cpp` | Ported for skirmishes |

@@ -38,6 +38,8 @@ public sealed class BattleGame : Component
 
 	[Property] public string MapName { get; set; } = "alpine assault";
 	[Property] public CameraComponent Camera { get; set; }
+	/// <summary>How far the view goes out, in times the original's furthest height.</summary>
+	[Property, Range( 1, 4 )] public float FurthestZoom { get; set; } = 2;
 
 	sealed class View
 	{
@@ -80,6 +82,11 @@ public sealed class BattleGame : Component
 	BattleCamera viewpoint;
 	float behind;
 	Vector2? dragStart;
+	/// <summary>Where the mouse was a frame ago while the middle button is held, and whether it has hold of the ground.</summary>
+	Vector2? viewMouse;
+	bool isHolding;
+	Vector2 viewStart;
+	float viewSince;
 
 	protected override void OnStart() => _ = Begin();
 
@@ -440,8 +447,38 @@ public sealed class BattleGame : Component
 
 	void MoveCamera()
 	{
-		viewpoint.Update( Camera, new Vector2( -Input.AnalogMove.y, Input.AnalogMove.x ), Input.MouseWheel.y, Time.Delta );
+		DragView( Mouse.Position );
+		viewpoint.Update( Camera, new Vector2( -Input.AnalogMove.y, Input.AnalogMove.x ), Input.MouseWheel.y, FurthestZoom, Time.Delta );
 		sounds.Listen( viewpoint.Focus, Camera.WorldPosition );
+	}
+
+	/// <summary>The middle button pulls the ground along, or turns the view with Alt. As in the original, a quick click puts the view back.</summary>
+	void DragView( Vector2 mouse )
+	{
+		const string MiddleButton = "mouse3";
+		const float TurnPerPixel = 0.01f, ClickPixels = 5, ClickSeconds = 5f / 30;
+		if ( Input.Keyboard.Pressed( MiddleButton ) && !bar.IsOver( mouse ) ) (viewMouse, viewStart, viewSince, isHolding) = (mouse, mouse, Time.Now, false);
+		if ( viewMouse is not { } last ) return;
+
+		if ( !Input.Keyboard.Down( MiddleButton ) )
+		{
+			viewMouse = null;
+			if ( Time.Now - viewSince < ClickSeconds && MathF.Abs( mouse.x - viewStart.x ) <= ClickPixels && MathF.Abs( mouse.y - viewStart.y ) <= ClickPixels ) viewpoint.Reset();
+			return;
+		}
+		viewMouse = mouse;
+		if ( Input.Down( "Walk" ) )
+		{
+			isHolding = false;
+			viewpoint.Turn( (mouse.x - last.x) * TurnPerPixel );
+			return;
+		}
+		if ( !isHolding && GroundUnder( mouse ) is { } point )
+		{
+			viewpoint.Hold( point );
+			isHolding = true;
+		}
+		if ( isHolding ) viewpoint.Drag( Camera, mouse );
 	}
 
 	void TakeOrders()
