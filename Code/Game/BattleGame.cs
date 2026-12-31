@@ -41,8 +41,9 @@ public sealed class BattleGame : Component
 	readonly List<(UnitModel Model, GameObject Object, float Until)> dead = new();
 	readonly List<(GameObject Object, Vector2 Position)> props = new();
 	readonly List<(string Text, Vector3 At, float From)> floating = new();
-	string message = "Loading", notice = "";
-	float noticeUntil;
+	string message = "Loading";
+	/// <summary>Oldest first, at the top left.</summary>
+	readonly List<(string Text, float Until)> notices = new();
 
 	// What the next click does: put a building somewhere, or set where new units gather
 	Unit builder;
@@ -50,10 +51,11 @@ public sealed class BattleGame : Component
 	GameObject ghost;
 	float placeAngle;
 	Vector3? placeAt;
-	bool settingRally;
+	bool settingRally, attackMoving;
 
 	Vector3 focus;
-	float zoom = 450, behind;
+	const float StartZoom = 450;
+	float zoom = StartZoom, behind;
 	Vector2? dragStart;
 
 	protected override void OnStart() => _ = Begin();
@@ -100,7 +102,7 @@ public sealed class BattleGame : Component
 		battle.Researched += ( building, upgrade ) =>
 		{
 			if ( building.Team != Player ) return;
-			Tell( $"{files.Words( upgrade.Label )} complete" );
+			Tell( files.Words( "UPGRADE:UpgradeComplete", files.Words( upgrade.Label ) ) );
 			sounds.Play( upgrade.Sound, Player, GroundPoint( building.Position ) );
 		};
 		battle.BlewUp += ( unit, weapon ) =>
@@ -110,7 +112,7 @@ public sealed class BattleGame : Component
 		};
 		battle.Earned += ( truck, amount ) =>
 		{
-			if ( truck.Team == Player ) floating.Add( ($"+${amount}", GroundPoint( truck.Position ) + Vector3.Up * truck.Template.Height, Time.Now) );
+			if ( truck.Team == Player ) floating.Add( (files.Words( "GUI:AddCash", amount ), GroundPoint( truck.Position ) + Vector3.Up * truck.Template.Height, Time.Now) );
 		};
 		battle.Fired += ( unit, weapon, at ) =>
 		{
@@ -294,22 +296,42 @@ public sealed class BattleGame : Component
 		if ( unit is { Team: Player, IsUnderConstruction: true } )
 		{
 			var middle = Camera.PointToScreenPixels( position + Vector3.Up * unit.Template.Height / 2, out var hidden );
-			if ( !hidden ) Camera.Hud.DrawText( $"{(int)unit.Construction}%", 20, Color.White, new Rect( middle.x - 40, middle.y - 12, 80, 24 ), TextFlag.Center );
+			if ( !hidden ) Write( files.Words( "CONTROLBAR:UnderConstructionDesc", (int)unit.Construction ), middle, "Times New Roman", 12, Color.White, isCentered: true );
 		}
 
 		var isSelected = selected.Contains( unit );
-		if ( isSelected || (unit == hovered && unit.Team != 0) ) ShowHealth( unit, position, unit.Team == Player ? Color.Green : Color.Red );
-		if ( !isSelected ) return;
-		var points = Enumerable.Range( 0, 25 ).Select( i => position + new Vector3( MathF.Cos( i * MathF.Tau / 24 ), MathF.Sin( i * MathF.Tau / 24 ), 0 ) * unit.Radius + Vector3.Up * 2 );
-		DebugOverlay.Line( points, Color.Green );
+		if ( isSelected || (unit == hovered && unit.Team != 0) ) ShowHealth( unit, position );
 	}
 
-	void ShowHealth( Unit unit, Vector3 position, Color color )
+	void ShowHealth( Unit unit, Vector3 position )
 	{
-		var above = Camera.PointToScreenPixels( position + Vector3.Up * (unit.Template.Height + 8), out var isBehind );
-		if ( isBehind ) return;
-		Camera.Hud.DrawRect( new Rect( above.x - 20, above.y - 3, 40, 5 ), Color.Black );
-		Camera.Hud.DrawRect( new Rect( above.x - 20, above.y - 3, 40 * unit.Health / unit.Template.MaxHealth, 5 ), color );
+		var above = Camera.PointToScreenPixels( position + Vector3.Up * (unit.Template.Height + 10), out var isBehind );
+		if ( isBehind || !unit.Alive ) return;
+		var share = unit.Health / unit.Template.MaxHealth;
+		float red, green, blue = 0;
+		if ( unit.IsUnderConstruction ) (red, green, blue) = (0, share, 1);
+		else
+		{
+			(red, green) = (MathF.Min( 1, 2 - share * 2 ), MathF.Min( 1, share * 2 ));
+			if ( share <= 0.1f ) (red, green) = ((1 + red) / 2, green / 2);
+			else if ( share > 0.5f ) (red, green) = (red / 2, (1 + green) / 2);
+		}
+		var outline = unit.IsUnderConstruction ? new Color( 0, share / 2, 0.5f ) : new Color( MathF.Min( 1, 2 - share * 2 ) / 2, MathF.Min( 1, share * 2 ) / 2, 0 );
+		// Wider when closer, as wide as the original's at the height it starts at
+		var width = Math.Clamp( unit.Template.MajorRadius + unit.Template.MinorRadius, 20, 150 ) * 2 * StartZoom / zoom;
+		var left = MathF.Floor( above.x - width * 0.45f );
+		var top = MathF.Floor( above.y - 1.5f );
+		Camera.Hud.DrawRect( new Rect( left, top, width, 3 ), outline );
+		Camera.Hud.DrawRect( new Rect( left + 1, top + 1, (width - 2) * share, 1 ), new Color( red, green, blue ) );
+	}
+
+	/// <summary>Text in the original's size, with its shadow one pixel off.</summary>
+	void Write( string text, Vector2 at, string font, int points, Color color, bool isBold = false, bool isCentered = false )
+	{
+		var size = files?.FontPixels( points ) ?? points;
+		var flag = isCentered ? TextFlag.CenterTop : TextFlag.LeftTop;
+		foreach ( var (offset, tint) in new[] { (1, Color.Black.WithAlpha( color.a )), (0, color) } )
+			Camera.Hud.DrawText( new TextRendering.Scope( text, tint, size, font, isBold ? 700 : 400 ), at + offset, flag );
 	}
 
 	void MoveCamera()
@@ -348,12 +370,18 @@ public sealed class BattleGame : Component
 			if ( Input.Pressed( "attack1" ) || Input.Pressed( "attack2" ) ) settingRally = false;
 			return;
 		}
+		if ( attackMoving )
+		{
+			if ( Input.Pressed( "attack1" ) && GroundUnder( mouse ) is { } there ) Order( there, isAttack: true );
+			if ( Input.Pressed( "attack1" ) || Input.Pressed( "attack2" ) ) attackMoving = false;
+			return;
+		}
 		if ( Input.Pressed( "attack1" ) ) dragStart = mouse;
 		if ( dragStart is { } start )
 		{
 			var box = new Rect( MathF.Min( start.x, mouse.x ), MathF.Min( start.y, mouse.y ), MathF.Abs( start.x - mouse.x ), MathF.Abs( start.y - mouse.y ) );
 			var dragged = box.Width + box.Height > 12;
-			if ( dragged ) Camera.Hud.DrawRect( box, Color.Green.WithAlpha( 0.15f ) );
+			if ( dragged ) Camera.Hud.DrawRect( box, Color.Transparent, borderWidth: new Vector4( 2 ), borderColor: new Color( 0.2f, 1, 0.2f, 0.6f ) );
 
 			if ( !Input.Down( "attack1" ) )
 			{
@@ -403,8 +431,20 @@ public sealed class BattleGame : Component
 		return fighters.Length > 0;
 	}
 
-	/// <summary>Shows a line of text over the bar for a moment.</summary>
-	public void Tell( string text ) => (notice, noticeUntil) = (text, Time.Now + 2);
+	/// <summary>Selects a unit and moves the camera to it.</summary>
+	public void SelectAndShow( Unit unit )
+	{
+		Select( [unit] );
+		focus = GroundPoint( unit.Position );
+	}
+
+	/// <summary>Shows a line of text at the top left for a while.</summary>
+	public void Tell( string text )
+	{
+		const int most = 6, seconds = 8;
+		notices.Add( (text, Time.Now + seconds) );
+		if ( notices.Count > most ) notices.RemoveAt( 0 );
+	}
 
 	public void StartPlacing( Unit dozer, ObjectTemplate what )
 	{
@@ -452,11 +492,12 @@ public sealed class BattleGame : Component
 		{
 			Tell( answer switch
 			{
-				PlaceAnswer.NotFlat => "The ground isn't flat enough",
-				PlaceAnswer.InTheWay => "Something is in the way",
-				PlaceAnswer.NearSupplies => "That's too close to the supplies",
-				PlaceAnswer.NoWay => "The dozer can't get there",
-				_ => "You can't build there"
+				PlaceAnswer.NotFlat => files.Words( "GUI:CantBuildNotFlatEnough" ),
+				PlaceAnswer.InTheWay => files.Words( "GUI:CantBuildObjectsInTheWay" ),
+				PlaceAnswer.NearSupplies => files.Words( "GUI:CantBuildTooCloseToSupplies" ),
+				PlaceAnswer.NoWay => files.Words( "GUI:CantBuildNoClearPath" ),
+				PlaceAnswer.BadGround => files.Words( "GUI:CantBuildRestrictedTerrain" ),
+				_ => files.Words( "GUI:CantBuildThere" )
 			} );
 			return false;
 		}
@@ -466,6 +507,7 @@ public sealed class BattleGame : Component
 	}
 
 	public void StartRally() => settingRally = true;
+	public void StartAttackMove() => attackMoving = true;
 
 	public void SetRally( Vector3 at )
 	{
@@ -490,14 +532,16 @@ public sealed class BattleGame : Component
 		{
 			var age = (Time.Now - from) / life;
 			var pixel = Camera.PointToScreenPixels( at + Vector3.Up * age * 20, out var hidden );
-			if ( !hidden ) Camera.Hud.DrawText( text, 22, new Color( 0.4f, 1, 0.4f, 1 - age ), new Rect( pixel.x - 60, pixel.y - 15, 120, 30 ), TextFlag.Center );
+			if ( !hidden ) Write( text, pixel, "Times New Roman", 12, TeamColor( Player ).WithAlpha( 1 - age ), isCentered: true );
 		}
-		if ( settingRally ) Tell( "Click where new units should gather" );
-		if ( Time.Now < noticeUntil ) Camera.Hud.DrawText( notice, 20, Color.White, new Rect( 0, Screen.Height * 0.8f, Screen.Width, 30 ), TextFlag.Center );
+
+		notices.RemoveAll( x => x.Until < Time.Now );
+		foreach ( var (text, i) in notices.Select( ( x, i ) => (x.Text, i) ) )
+			Write( text, new Vector2( 10, 10 + i * files.FontPixels( 10 ) * 1.2f ), "Arial", 10, i % 2 == 0 ? Color.White : new Color( 180 / 255f, 180 / 255f, 1 ), isBold: true );
 	}
 
 	/// <summary>Sends the group in a block, so they don't all head for one point.</summary>
-	public void Order( Vector3 goal )
+	public void Order( Vector3 goal, bool isAttack = false )
 	{
 		if ( selected.All( x => x.IsStructure ) )
 		{
@@ -508,7 +552,11 @@ public sealed class BattleGame : Component
 		var side = (int)MathF.Ceiling( MathF.Sqrt( selected.Count ) );
 		var spacing = selected.Max( x => x.Radius ) * 2.2f;
 		foreach ( var (unit, i) in selected.Select( ( x, i ) => (x, i) ) )
-			battle.Move( unit, new Vector2( goal.x + (i % side - (side - 1) / 2f) * spacing, goal.y + (i / side - (side - 1) / 2f) * spacing ) );
+		{
+			var place = new Vector2( goal.x + (i % side - (side - 1) / 2f) * spacing, goal.y + (i / side - (side - 1) / 2f) * spacing );
+			if ( isAttack ) battle.AttackMove( unit, place );
+			else battle.Move( unit, place );
+		}
 		Say( "VoiceMove" );
 	}
 

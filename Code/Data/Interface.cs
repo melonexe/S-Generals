@@ -28,15 +28,16 @@ using System.Text;
 namespace SGenerals.Data;
 
 /// <summary>A button on the command bar.</summary>
-public sealed record CommandButton( string Name, string Command, string Object, string Upgrade, string Label, string Description, string Image )
+public sealed record CommandButton( string Name, string Command, string Object, string Upgrade, string Label, string Description, string Image, string Border, string[] Options, string Power )
 {
 	public static Dictionary<string, CommandButton> ReadAll( string text )
 	{
 		var all = new Dictionary<string, CommandButton>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var block in IniFile.Read( text ) )
 		{
-			string Find( string name ) => block.Fields.LastOrDefault( x => x.Name.Equals( name, StringComparison.OrdinalIgnoreCase ) ).Values?.FirstOrDefault() ?? "";
-			all[block.Name] = new( block.Name, Find( "Command" ).ToUpperInvariant(), Find( "Object" ), Find( "Upgrade" ), Find( "TextLabel" ), Find( "DescriptLabel" ), Find( "ButtonImage" ) );
+			string[] FindAll( string name ) => block.Fields.LastOrDefault( x => x.Name.Equals( name, StringComparison.OrdinalIgnoreCase ) ).Values ?? [];
+			string Find( string name ) => FindAll( name ).FirstOrDefault( "" );
+			all[block.Name] = new( block.Name, Find( "Command" ).ToUpperInvariant(), Find( "Object" ), Find( "Upgrade" ), Find( "TextLabel" ), Find( "DescriptLabel" ), Find( "ButtonImage" ), Find( "ButtonBorderType" ).ToUpperInvariant(), FindAll( "Options" ), Find( "SpecialPower" ) );
 		}
 		return all;
 	}
@@ -77,6 +78,29 @@ public sealed record InterfaceImage( string Texture, int Left, int Top, int Righ
 public static class GameText
 {
 	const int Id = 0x43534620, Label = 0x4C424C20, Text = 0x53545220, TextWithSpeech = 0x53545257, HeaderSize = 24;
+
+	/// <summary>Fills in text written for C, where %d, %s and %.0f stand for a value and %% for a percent sign.</summary>
+	public static string Format( string text, params object[] values )
+	{
+		var result = new StringBuilder();
+		var next = 0;
+		for ( var i = 0; i < text.Length; i++ )
+		{
+			if ( text[i] != '%' || i + 1 == text.Length )
+			{
+				result.Append( text[i] );
+				continue;
+			}
+			if ( text[++i] == '%' )
+			{
+				result.Append( '%' );
+				continue;
+			}
+			while ( i < text.Length - 1 && !(text[i] is 'd' or 's' or 'f') ) i++;
+			if ( next < values.Length ) result.Append( values[next++] );
+		}
+		return result.ToString();
+	}
 
 	public static Dictionary<string, string> Read( byte[] file )
 	{

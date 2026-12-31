@@ -29,7 +29,16 @@ public sealed class GameFiles
 	Dictionary<string, CommandButton> buttons = new();
 	Dictionary<string, Dictionary<int, string>> commandSets = new();
 	readonly Dictionary<string, InterfaceImage> images = new( StringComparer.OrdinalIgnoreCase );
-	readonly Dictionary<string, Texture> pictures = new();
+	readonly Dictionary<(string Name, bool IsGrey), Texture> pictures = new();
+	/// <summary>Null on the test field, which has no command bar.</summary>
+	public BarScheme Bar;
+	/// <summary>Window name to where the original puts it.</summary>
+	public Dictionary<string, LayoutWindow> Windows = new();
+	/// <summary>The parts of the command bar that stop a click from reaching the battle.</summary>
+	public Edges[] SolidAreas = [];
+	/// <summary>Special powers that have to be bought with a general's points first.</summary>
+	readonly HashSet<string> boughtPowers = new( StringComparer.OrdinalIgnoreCase );
+	float fontGrowth = 0.7f;
 	readonly Dictionary<string, string> texturePaths = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>Command set name to what its buttons can make.</summary>
 	public Dictionary<string, HashSet<string>> Makes = new();
@@ -91,15 +100,24 @@ public sealed class GameFiles
 		files.Rules = GameRules.Read( await Text( "data/ini/default/gamedata.ini" ), await Text( "data/ini/gamedata.ini" ) );
 		files.Ai = AiRules.Read( await Text( "data/ini/default/aidata.ini" ) );
 		foreach ( var block in IniFile.Read( await Text( "data/ini/multiplayer.ini" ) ).Where( x => x.Type == "MultiplayerColor" ) )
-			foreach ( var field in block.Fields.Where( x => x.Name == "RGBColor" ) ) files.Colors[block.Name] = ReadColor( field );
+			foreach ( var field in block.Fields.Where( x => x.Name == "RGBColor" ) ) files.Colors[block.Name] = ToColor( Rgba.Read( field ) );
 		files.buttons = CommandButton.ReadAll( await Text( "data/ini/default/commandbutton.ini" ) + "\n" + await Text( "data/ini/commandbutton.ini" ) );
 		files.commandSets = CommandButton.ReadSets( await Text( "data/ini/commandset.ini" ) );
 		files.Makes = files.ButtonsBySet( x => x.Command is "UNIT_BUILD" or "DOZER_CONSTRUCT" ? x.Object : null );
 		files.Upgrades = UpgradeTemplate.ReadAll( await Text( "data/ini/upgrade.ini" ) );
 		var useful = files.Objects.Values.SelectMany( x => x.Upgrades ).SelectMany( x => x.TriggeredBy ).Append( UpgradeTemplate.Nationalism ).ToHashSet();
 		files.Researches = files.ButtonsBySet( x => x.Command == "PLAYER_UPGRADE" && useful.Contains( x.Upgrade ) ? x.Upgrade : null );
-		foreach ( var file in mount.GetAll( ResourceType.Text ).Where( x => x.RelativePath.StartsWith( "data/ini/mappedimages/" ) ) )
+		// As in the original, the hand made ones are read last and win
+		foreach ( var file in mount.GetAll( ResourceType.Text ).Where( x => x.RelativePath.StartsWith( "data/ini/mappedimages/" ) ).OrderBy( x => x.RelativePath.Contains( "/handcreated/" ) ) )
 			InterfaceImage.ReadAll( await file.GetOrCreate() as string, files.images );
+		files.Bar = BarScheme.ReadAll( await Text( "data/ini/controlbarscheme.ini" ) ).GetValueOrDefault( "China" ) ?? throw new System.IO.InvalidDataException( "The game has no command bar for China" );
+		var layout = WindowLayout.Read( await Text( "window/controlbar.wnd" ) );
+		files.SolidAreas = layout.Where( x => !x.Status.Overlaps( ["SEE_THRU", "NOINPUT", "HIDDEN"] ) ).Select( x => x.Area ).ToArray();
+		foreach ( var window in layout.Concat( WindowLayout.Read( await Text( "window/controlbarpopupdescription.wnd" ) ) ) ) files.Windows[window.Name] = window;
+		foreach ( var block in IniFile.Read( await Text( "data/ini/specialpower.ini" ) ) )
+			if ( block.Fields.Any( x => x.Name.Equals( "RequiredScience", StringComparison.OrdinalIgnoreCase ) ) ) files.boughtPowers.Add( block.Name );
+		foreach ( var file in mount.GetAll( ResourceType.Text ).Where( x => x.RelativePath.EndsWith( "/language.ini" ) ) )
+			foreach ( var field in IniFile.Read( await file.GetOrCreate() as string ).SelectMany( x => x.Fields ).Where( x => x.Name.Equals( "ResolutionFontAdjustment", StringComparison.OrdinalIgnoreCase ) ) ) files.fontGrowth = field.Number;
 		// The text is in a folder named after the install's language
 		foreach ( var file in mount.GetAll( ResourceType.Binary ).Where( x => x.RelativePath.EndsWith( "/generals.csf" ) ) )
 			foreach ( var (label, words) in GameText.Read( await file.GetOrCreate() as byte[] ) ) files.texts[label] = words;
@@ -126,24 +144,30 @@ public sealed class GameFiles
 	public string Words( string label ) => texts.TryGetValue( label ?? "", out var words ) ? words.Replace( "&", "" ) : label ?? "";
 	public string NameOf( ObjectTemplate template ) => template.DisplayName == "" ? template.Name : Words( template.DisplayName );
 
+	/// <summary>The game's text for a label with values filled in.</summary>
+	public string Words( string label, params object[] values ) => GameText.Format( Words( label ), values );
+
+	public bool IsBought( string power ) => boughtPowers.Contains( power );
+	public CommandButton Button( string name ) => buttons.GetValueOrDefault( name );
+
+	/// <summary>Letters grow slower than the screen does, as in the original. In pixels.</summary>
+	public float FontPixels( int points )
+		=> MathF.Round( MathF.Floor( points * Math.Clamp( 1 + (Screen.Width / 800 - 1) * fontGrowth, 1, 2 ) ) * 96 / 72 );
+
 	/// <summary>A picture from the interface, or null.</summary>
-	public Texture Picture( string name )
+	public Texture Picture( string name, bool isGrey = false )
 	{
 		if ( string.IsNullOrEmpty( name ) ) return null;
-		if ( pictures.TryGetValue( name, out var known ) ) return known;
-		if ( !images.TryGetValue( name, out var image ) || !texturePaths.TryGetValue( image.Texture.Split( '.' )[0], out var path ) ) return pictures[name] = null;
+		if ( pictures.TryGetValue( (name, isGrey), out var known ) ) return known;
+		if ( !images.TryGetValue( name, out var image ) || !texturePaths.TryGetValue( image.Texture.Split( '.' )[0], out var path ) ) return pictures[(name, isGrey)] = null;
 
 		using var whole = Texture.Load( path )?.GetBitmap( 0 );
 		using var part = whole?.Crop( new Rect( image.Left, image.Top, image.Right - image.Left, image.Bottom - image.Top ) );
-		return pictures[name] = part?.ToTexture( false );
+		if ( isGrey ) part?.SetPixels( part.GetPixels().Select( x => new Color( x.r * 0.3f + x.g * 0.59f + x.b * 0.11f ).WithAlpha( x.a ) ).ToArray() );
+		return pictures[(name, isGrey)] = part?.ToTexture( false );
 	}
 
-	/// <summary>Written as R:255 G:0 B:0.</summary>
-	static Color ReadColor( IniFile.Field field )
-	{
-		var parts = string.Join( " ", field.Values ).Split( [' ', ':'], StringSplitOptions.RemoveEmptyEntries );
-		return new Color( IniFile.ParseNumber( parts[1] ) / 255, IniFile.ParseNumber( parts[3] ) / 255, IniFile.ParseNumber( parts[5] ) / 255 );
-	}
+	public static Color ToColor( Rgba color ) => new( color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f );
 
 	/// <summary>A model's material in a side's color, or null when it doesn't show one. The mount marks those that do.</summary>
 	public Material Colored( Material material, Color color )

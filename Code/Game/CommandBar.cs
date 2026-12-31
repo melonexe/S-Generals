@@ -1,6 +1,6 @@
 /*
 **	Copyright 2025 Electronic Arts Inc.
-**	Modified 2026: ported to C# for s&box from ControlBar.cpp, ControlBarCommand.cpp and ControlBarPopupDescription.cpp.
+**	Modified 2026: ported to C# for s&box from ControlBar.cpp, ControlBarCommand.cpp, ControlBarMultiSelect.cpp, ControlBarPopupDescription.cpp, W3DControlBar.cpp, W3DPushButton.cpp and W3DStaticText.cpp.
 **	This is a modified version and is not the original program.
 **
 **	This program is free software: you can redistribute it and/or modify
@@ -22,180 +22,386 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Sandbox;
-using Sandbox.Rendering;
 using SGenerals.Data;
 using SGenerals.Logic;
 
 namespace SGenerals;
 
-/// <summary>The bar along the bottom: money, power, what's selected and the buttons for it, with the original's pictures and words.</summary>
-// shortcut: a plain panel, add the original's frame, radar and portraits with the rest of its interface
+/// <summary>The original's bar along the bottom. Its layout, pictures, colors and words come from the player's own copy of the game.</summary>
+// shortcut: no radar, general's points, menus, chat, beacons or attack warning light, add each with what it belongs to
 sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 {
-	const int Slots = 14, Columns = 7;
-	static readonly Color Panel = new( 0.05f, 0.06f, 0.08f, 0.88f ), Edge = new( 0.45f, 0.4f, 0.25f ), Dim = new( 0.35f, 0.35f, 0.35f );
+	const int Slots = 14, QueueSlots = 9, UpgradeSlots = 5, FrontLayers = 3, ShortestTip = 102;
+	const float PowerBase = 7, PowerIntervals = 3, YellowRange = 5;
 
-	readonly record struct Shown( CommandButton Button, Rect Area, ObjectTemplate Makes, UpgradeTemplate Upgrade, MakeAnswer Answer );
+	enum Look { Normal, Grey, Dark }
+
+	/// <summary>Missing marks what the original does here and this version can't yet. Job is only for a place in the queue.</summary>
+	readonly record struct Shown( string Window, CommandButton Button, Look Look, bool IsMissing, Unit.Job Job = null );
 	readonly List<Shown> shown = new();
-	readonly List<(Unit.Job Job, Rect Area)> jobs = new();
-	Rect bar, cancel;
-	Unit owner;
+	/// <summary>The small buttons around the bar, by window, with their name in the side's scheme. The order is the original's.</summary>
+	static readonly (string Window, string Scheme)[] smallButtons = [("ButtonIdleWorker", "IdleWorker"), ("ButtonPlaceBeacon", "Beacon"), ("PopupCommunicator", "Buddy"), ("ButtonOptions", "Options"), ("ButtonGeneral", "General")];
+	/// <summary>Windows a side's scheme can move.</summary>
+	static readonly Dictionary<string, string> moved = new()
+	{
+		["ButtonIdleWorker"] = "Worker", ["ButtonPlaceBeacon"] = "Beacon", ["PopupCommunicator"] = "Chat", ["ButtonOptions"] = "Options", ["ButtonGeneral"] = "General",
+		["ButtonLarge"] = "MinMax", ["MoneyDisplay"] = "Money", ["PowerWindow"] = "PowerBar", ["WinUAttack"] = "UAttack"
+	};
+	Unit[] group = [];
+	Unit idleDozer;
+	bool isLow;
 
-	float Scale => Screen.Height / 1080;
-	public bool IsOver( Vector2 mouse ) => bar.IsInside( mouse );
+	/// <summary>The one selected unit, or null for none or several.</summary>
+	Unit Single => group.Length == 1 ? group[0] : null;
+	bool IsMaking => Single is { IsUnderConstruction: false, Queue.Count: > 0 };
 
-	/// <summary>Works out what to show. Nothing is drawn for a mixed group, as it has no buttons in common.</summary>
+	Rect Area( string window ) => Area( (moved.TryGetValue( window, out var name ) ? files.Bar.Area( name ) : null) ?? files.Windows[window].Area );
+
+	/// <summary>From the original's screen of 800 by 600 to this one, stretched both ways as it does.</summary>
+	Rect Area( Edges edges )
+	{
+		float wide = Screen.Width / 800, high = Screen.Height / 600;
+		var down = isLow ? MathF.Floor( Screen.Height * 0.9f ) - MathF.Floor( files.Windows["ControlBarParent"].Area.Top * high ) : 0;
+		return Rect.FromPoints( new Vector2( MathF.Floor( edges.Left * wide ), MathF.Floor( edges.Top * high ) + down ), new Vector2( MathF.Floor( edges.Right * wide ), MathF.Floor( edges.Bottom * high ) + down ) );
+	}
+
+	public bool IsOver( Vector2 mouse ) => files.SolidAreas.Any( x => Area( x ).IsInside( mouse ) );
+
+	/// <summary>Works out which buttons to show.</summary>
 	public void Update( IReadOnlyCollection<Unit> selected )
 	{
-		var scale = Scale;
-		bar = new Rect( 0, Screen.Height - 160 * scale, Screen.Width, 160 * scale );
 		shown.Clear();
-		jobs.Clear();
-		cancel = default;
-		owner = selected.Select( x => x.Template.Name ).Distinct().Count() == 1 ? selected.First() : null;
-		if ( owner is null || owner.IsSold ) return;
+		if ( files.Bar is null ) return;
+		group = selected.Where( x => !x.IsSold && x.Team == BattleGame.Player ).ToArray();
+		idleDozer = battle.Units.FirstOrDefault( IsIdleDozer );
+		if ( group.Length == 0 ) return;
 
-		var size = new Vector2( 80, 64 ) * scale;
-		var corner = new Vector2( Screen.Width / 2 - size.x * Columns / 2, bar.Top + 14 * scale );
-		if ( owner.IsUnderConstruction )
+		if ( Single is { IsUnderConstruction: true } )
 		{
-			cancel = new Rect( corner.x, corner.y, 220 * scale, 44 * scale );
+			shown.Add( new( "ButtonCancelConstruction", files.Button( "Command_CancelConstruction" ), Look.Normal, false ) );
 			return;
 		}
+		if ( IsMaking )
+			foreach ( var (job, i) in Single.Queue.Take( QueueSlots ).Select( ( x, i ) => (x, i) ) )
+				shown.Add( new( $"ButtonQueue{i + 1:00}", files.Button( job.Upgrade is null ? "Command_CancelUnitCreate" : "Command_CancelUpgradeCreate" ), Look.Normal, false, job ) );
 
 		for ( var slot = 1; slot <= Slots; slot++ )
-		{
-			if ( files.ButtonIn( owner.Template.CommandSet, slot ) is not { } button || !IsUsable( button, out var makes, out var upgrade ) ) continue;
-			// Slots run down the first column, then down the next
-			var area = new Rect( corner.x + (slot - 1) / 2 * size.x, corner.y + (slot - 1) % 2 * size.y, size.x - 4 * scale, size.y - 4 * scale );
-			shown.Add( new( button, area, makes, upgrade, makes is not null ? battle.CanMake( owner, makes ) : upgrade is not null ? battle.CanResearch( owner, upgrade ) : MakeAnswer.Ok ) );
-		}
-		shown.RemoveAll( x => x.Answer == MakeAnswer.NotFromHere );
-
-		foreach ( var (job, i) in owner.Queue.Select( ( x, i ) => (x, i) ) )
-			jobs.Add( (job, new Rect( corner.x + (Columns + 0.4f + i % 5) * size.x, corner.y + i / 5 * size.y, size.x - 4 * scale, size.y - 4 * scale )) );
+			if ( CommonButton( slot ) is { } button && LookOf( button, out var isMissing ) is { } look ) shown.Add( new( $"ButtonCommand{slot:00}", button, look, isMissing ) );
 	}
 
-	// shortcut: special powers, mines, radar and other upgrades that do nothing yet have no button, add each with its feature
-	bool IsUsable( CommandButton button, out ObjectTemplate makes, out UpgradeTemplate upgrade )
+	/// <summary>A group shows the buttons all its units have, apart from attack move, which one of them is enough for.</summary>
+	CommandButton CommonButton( int slot )
 	{
-		upgrade = button.Command == "PLAYER_UPGRADE" ? files.Upgrades.GetValueOrDefault( button.Upgrade ) : null;
-		makes = button.Command is "DOZER_CONSTRUCT" or "UNIT_BUILD" ? files.Objects.GetValueOrDefault( button.Object ) : null;
-		return makes is not null || upgrade is not null || button.Command == "SELL" || (button.Command == "SET_RALLY_POINT" && owner.Template.Economy.CreatePoint is not null);
+		var first = files.ButtonIn( group[0].Template.CommandSet, slot );
+		if ( group.Length == 1 ) return first;
+		var all = group.Select( x => files.ButtonIn( x.Template.CommandSet, slot ) ).ToArray();
+		if ( all.FirstOrDefault( x => x?.Command == "ATTACK_MOVE" ) is { } advance ) return advance;
+		return first is not null && first.Options.Contains( "OK_FOR_MULTI_SELECT" ) && all.All( x => x == first ) ? first : null;
 	}
+
+	/// <summary>Null when the button isn't shown.</summary>
+	Look? LookOf( CommandButton button, out bool isMissing )
+	{
+		isMissing = false;
+		if ( button.Options.Contains( "SCRIPT_ONLY" ) || button.Command == "EXIT_CONTAINER" ) return null;
+		// Nobody can have a general's points yet
+		if ( button.Options.Contains( "NEED_SPECIAL_POWER_SCIENCE" ) && files.IsBought( button.Power ) ) return null;
+
+		var unit = group[0];
+		switch ( button.Command )
+		{
+			case "DOZER_CONSTRUCT" or "UNIT_BUILD":
+				if ( !files.Objects.TryGetValue( button.Object, out var makes ) ) return null;
+				if ( unit.Work is { IsUnderConstruction: true } ) return Look.Grey;
+				return battle.CanMake( unit, makes ) switch { MakeAnswer.Ok => Look.Normal, MakeAnswer.NotFromHere => null, _ => Look.Grey };
+			case "PLAYER_UPGRADE" when files.Upgrades.TryGetValue( button.Upgrade, out var upgrade ) && battle.CanResearch( unit, upgrade ) is var answer and not MakeAnswer.NotFromHere:
+				return answer switch { MakeAnswer.Ok => Look.Normal, MakeAnswer.AlreadyDone or MakeAnswer.Underway => Look.Dark, _ => Look.Grey };
+			case "SELL" or "STOP" or "ATTACK_MOVE": return Look.Normal;
+			case "SET_RALLY_POINT" when unit.Template.Economy.CreatePoint is not null: return Look.Normal;
+			default:
+				isMissing = true;
+				return Look.Grey;
+		}
+	}
+
+	bool IsIdleDozer( Unit unit ) => unit is { Team: BattleGame.Player, IsDozer: true, IsReady: true, Work: null } && unit.Path.Count == 0;
 
 	public void Click( Vector2 mouse )
 	{
-		if ( owner is null ) return;
-		if ( cancel.Width > 0 && cancel.IsInside( mouse ) ) battle.Cancel( owner );
-		else if ( jobs.FirstOrDefault( x => x.Area.IsInside( mouse ) ).Job is { } job ) battle.CancelTraining( owner, job );
-		else if ( shown.FirstOrDefault( x => x.Area.IsInside( mouse ) ) is { Button: not null } found ) Press( found );
+		if ( files.Bar is null ) return;
+		if ( shown.FirstOrDefault( x => Area( x.Window ).IsInside( mouse ) ) is { Button: not null } found ) Press( found );
+		else if ( Area( "ButtonLarge" ).IsInside( mouse ) ) isLow = !isLow;
+		else if ( Area( "ButtonIdleWorker" ).IsInside( mouse ) && idleDozer is not null )
+		{
+			// The next one after the one selected, then around again
+			var idle = battle.Units.Where( IsIdleDozer ).ToArray();
+			game.SelectAndShow( idle[(Array.IndexOf( idle, Single ) + 1) % idle.Length] );
+		}
 	}
 
 	/// <summary>Presses the button in a slot of the selected unit's set.</summary>
 	public void Press( int slot )
 	{
-		if ( files.ButtonIn( owner?.Template.CommandSet, slot ) is { } button && shown.FirstOrDefault( x => x.Button == button ) is { Button: not null } found ) Press( found );
+		if ( shown.FirstOrDefault( x => x.Window == $"ButtonCommand{slot:00}" ) is { Button: not null } found ) Press( found );
 	}
 
 	void Press( Shown found )
 	{
-		if ( found.Answer != MakeAnswer.Ok )
+		if ( found.Look != Look.Normal ) return;
+		var button = found.Button;
+		if ( found.Job is not null )
 		{
-			game.Tell( Problem( found ) );
+			if ( Single is not null && Single.Queue.Contains( found.Job ) ) battle.CancelTraining( Single, found.Job );
 			return;
 		}
-		switch ( found.Button.Command )
+		switch ( button.Command )
 		{
-			case "DOZER_CONSTRUCT": game.StartPlacing( owner, found.Makes ); break;
-			case "UNIT_BUILD": battle.Train( owner, found.Makes ); break;
-			case "PLAYER_UPGRADE": battle.Research( owner, found.Upgrade ); break;
+			case "DOZER_CONSTRUCT_CANCEL": battle.Cancel( Single ); break;
+			case "DOZER_CONSTRUCT": game.StartPlacing( group[0], files.Objects[button.Object] ); break;
+			case "UNIT_BUILD": battle.Train( group[0], files.Objects[button.Object] ); break;
+			case "PLAYER_UPGRADE": battle.Research( group[0], files.Upgrades[button.Upgrade] ); break;
 			case "SET_RALLY_POINT": game.StartRally(); break;
+			case "ATTACK_MOVE": game.StartAttackMove(); break;
+			case "STOP":
+				foreach ( var unit in group ) battle.Stop( unit );
+				break;
 			case "SELL":
-				battle.Sell( owner );
+				battle.Sell( group[0] );
 				game.Deselect();
 				break;
 		}
 	}
 
-	string Problem( Shown item ) => item.Answer switch
+	public void Draw( CameraComponent camera, Vector2 mouse )
 	{
-		MakeAnswer.NoMoney => "Not enough money",
-		MakeAnswer.QueueFull => "The queue is full",
-		MakeAnswer.TooMany => "You can't have any more of these",
-		MakeAnswer.AlreadyDone => "You already have this upgrade",
-		MakeAnswer.Underway => "Already being researched",
-		MakeAnswer.Missing when item.Makes.NeedsScience => "Needs a general's promotion",
-		MakeAnswer.Missing => "Needs " + string.Join( " and ", battle.Missing( item.Makes, BattleGame.Player ).Select( row => string.Join( " or ", row.Select( NameOf ) ) ) ),
-		_ => ""
-	};
+		if ( files.Bar is not { } scheme ) return;
+		using var ui = camera.BeginHud();
+
+		// The original's view ends here, so nothing shows through the frame below it
+		if ( !isLow ) Fill( ui, new Rect( 0, Screen.Height * 0.8f, Screen.Width, Screen.Height * 0.2f ), Color.Black );
+		foreach ( var part in scheme.Parts.Where( x => x.Layer >= FrontLayers ) ) DrawPart( ui, part );
+
+		if ( IsMaking || group.Length == 0 ) Image( ui, scheme.Image( "RightHUDImage" ), Area( "RightHUD" ) );
+		else DrawPortrait( ui, group[0] );
+
+		foreach ( var item in shown ) DrawButton( ui, item, mouse );
+		if ( Single is { IsUnderConstruction: true } building ) Text( ui, "UnderConstructionDesc", files.Words( "CONTROLBAR:UnderConstructionDesc", (int)building.Construction ) );
+
+		Image( ui, scheme.Image( "ExpBarForegroundImage" ), Area( "ExpBarForeground" ) );
+		foreach ( var (window, name) in smallButtons ) DrawSmall( ui, window, name, window != "ButtonIdleWorker" || idleDozer is not null, mouse );
+		var toggle = isLow ? "ToggleButtonUp" : "ToggleButtonDown";
+		var large = Area( "ButtonLarge" );
+		// The names of these two are the wrong way round in the original's files, and its code expects that
+		Image( ui, scheme.Image( toggle + (!large.IsInside( mouse ) ? "On" : Input.Down( "attack1" ) ? "Pushed" : "In") ), large );
+		Image( ui, scheme.Image( "UAttackButtonEnable" ), Area( "WinUAttack" ) );
+		Text( ui, "MoneyDisplay", files.Words( "GUI:ControlBarMoneyDisplay", battle.MoneyOf( BattleGame.Player ) ) );
+		DrawPower( ui );
+		foreach ( var part in scheme.Parts.Where( x => x.Layer < FrontLayers ) ) DrawPart( ui, part );
+		DrawTip( ui, mouse );
+	}
+
+	void DrawPart( Painter ui, BarScheme.Part part ) => Image( ui, part.Image, Area( new Edges( part.X, part.Y, part.X + part.Width, part.Y + part.Height ) ) );
+
+	void DrawSmall( Painter ui, string window, string name, bool isEnabled, Vector2 mouse )
+	{
+		var area = Area( window );
+		// "Hightlited" is how the original's files spell it
+		var state = !isEnabled ? "Disabled" : !area.IsInside( mouse ) ? "Enable" : Input.Down( "attack1" ) ? "Pushed" : "Hightlited";
+		Image( ui, files.Bar.Image( $"{name}Button{state}" ), area );
+	}
+
+	void DrawPortrait( Painter ui, Unit unit )
+	{
+		var grid = Area( "WinUnitSelected" );
+		var line = GameFiles.ToColor( files.Bar.Color( "CommandBarBorderColor" ) );
+		Fill( ui, grid.Shrink( 1 ), GameFiles.ToColor( files.Windows["WinUnitSelected"].Fill ) );
+		Frame( ui, grid, line );
+		foreach ( var part in new[] { 0.33f, 0.66f } )
+		{
+			Fill( ui, new Rect( grid.Left, MathF.Floor( grid.Top + grid.Height * part ), grid.Width, 1 ), line );
+			Fill( ui, new Rect( MathF.Floor( grid.Left + grid.Width * part ), grid.Top, 1, grid.Height ), line );
+		}
+		Image( ui, unit.Template.Portrait, Area( "CameoWindow" ) );
+		for ( var i = 1; i <= UpgradeSlots; i++ )
+			if ( unit.Template.ShownUpgrades.TryGetValue( i, out var name ) && files.Upgrades.TryGetValue( name, out var upgrade ) )
+				Image( ui, upgrade.Image, Area( $"UnitUpgrade{i}" ), isGrey: !battle.HasUpgrade( unit.Team, name ) );
+	}
+
+	void DrawButton( Painter ui, Shown item, Vector2 mouse )
+	{
+		var area = Area( item.Window );
+		var image = item.Job is { } job ? job.Upgrade?.Image ?? job.Template.ButtonImage : item.Button.Image;
+		Image( ui, image, area, item.Look == Look.Grey, item.Look == Look.Dark ? new Color( 0x90 / 255f, 0x90 / 255f, 0x90 / 255f ) : Color.White );
+		if ( item.Window == "ButtonQueue01" ) Clock( ui, area, item.Job.Done );
+
+		var border = item.Button.Border switch { "BUILD" => "Build", "ACTION" => "Action", "UPGRADE" => "Upgrade", "SYSTEM" => "System", _ => null };
+		if ( border is not null ) Frame( ui, area.Grow( 1 ), GameFiles.ToColor( files.Bar.Color( $"ButtonBorder{border}Color" ) ) );
+		if ( item.Look == Look.Normal && area.IsInside( mouse ) ) Image( ui, Input.Down( "attack1" ) ? "Cameo_push" : "Cameo_hilited", area );
+	}
+
+	/// <summary>Darkens what is left to do, clockwise from the top.</summary>
+	void Clock( Painter ui, Rect area, float done )
+	{
+		if ( done >= 1 ) return;
+		var center = area.Center;
+		// Eighths of a turn are equally long along the edge, as in the original
+		float Side( float eighths ) => Math.Clamp( MathF.Abs( eighths % 8 - 4 ) - 2, -1, 1 );
+		Vector2 Edge( float turn ) => center + new Vector2( Side( turn * 8 + 6 ) * area.Width / 2, Side( turn * 8 + 4 ) * area.Height / 2 );
+		var points = new List<Vector2> { center, Edge( done ) };
+		for ( var corner = 0.125f; corner < 1; corner += 0.25f )
+			if ( corner > done ) points.Add( Edge( corner ) );
+		points.Add( Edge( 1 ) );
+		using var scope = ui.Scope();
+		ui.Fill = GameFiles.ToColor( files.Bar.Color( "BuildUpClockColor" ) );
+		ui.Polygon( points.ToArray() );
+	}
+
+	/// <summary>Made power is the length of the bar and used power is the marker, both on a scale that gets tighter.</summary>
+	void DrawPower( Painter ui )
+	{
+		var (made, used) = battle.PowerOf( BattleGame.Player );
+		var area = Area( "PowerWindow" );
+		var point = files.Picture( used > made ? "PowerPointR" : used > made - YellowRange ? "PowerPointY" : "PowerPointG" );
+		var slider = files.Picture( "PowerBarSlider" );
+		if ( point is null || slider is null ) return;
+
+		float Length( float power ) => power <= 0 ? 0 : MathF.Floor( Math.Clamp( MathF.Log( power, PowerBase ) * MathF.Floor( area.Width / PowerIntervals ), 0, area.Width ) );
+		var length = Length( made );
+		Tile( ui, point, area with { Width = length }, isAcross: true );
+		var needle = Length( used == 1 ? 1.5f : used );
+		if ( length <= 0 && needle <= 0 ) return;
+		var left = needle >= area.Width ? area.Right - slider.Width : MathF.Max( area.Left, area.Left + needle - slider.Width / 2 );
+		ui.Texture( slider, new Rect( left, area.Bottom - slider.Height, slider.Width, slider.Height ) );
+	}
+
+	/// <summary>What the mouse is over, in the box above the left of the bar.</summary>
+	void DrawTip( Painter ui, Vector2 mouse )
+	{
+		string name, cost = "", text;
+		if ( shown.FirstOrDefault( x => Area( x.Window ).IsInside( mouse ) ) is { Button: not null } over ) (name, cost, text) = Describe( over );
+		else if ( Area( "PowerWindow" ).IsInside( mouse ) )
+		{
+			var (made, used) = battle.PowerOf( BattleGame.Player );
+			(name, text) = (files.Words( "CONTROLBAR:Power" ), files.Words( "CONTROLBAR:PowerDescription", made, used ));
+		}
+		else if ( Area( "MoneyDisplay" ).IsInside( mouse ) ) (name, text) = (files.Words( "CONTROLBAR:Money" ), files.Words( "CONTROLBAR:MoneyDescription" ));
+		else if ( Area( "GeneralsExp" ).IsInside( mouse ) ) (name, text) = (files.Words( "CONTROLBAR:GeneralsExp" ), files.Words( "CONTROLBAR:GeneralsExpDescription" ));
+		else return;
+
+		// The box grows upwards until the description fits
+		Rect box = Area( "Parent" ), body = Area( "StaticTextDescription" );
+		var window = files.Windows["StaticTextDescription"];
+		using ( ui.Scope() )
+		{
+			ui.TextStyle = Style( window ) with { Alignment = TextFlag.LeftTop | TextFlag.WordWrap };
+			var needed = text == "" ? 0 : ui.MeasureText( text, new Vector2( body.Width - 10, 4000 ) ).y;
+			var grow = MathF.Max( needed - body.Height, ShortestTip - box.Height );
+			box.Top -= grow;
+			body.Top -= grow;
+			DrawBox( ui, box );
+			Text( ui, "StaticTextName", name, -grow );
+			if ( cost != "" ) Text( ui, "StaticTextCost", cost, -grow );
+			Words( ui, window, text, body );
+		}
+	}
+
+	(string Name, string Cost, string Text) Describe( Shown item )
+	{
+		var button = item.Button;
+		string name = files.Words( button.Label ), text = files.Words( button.Description );
+		if ( item.Job is not null || button.Command == "DOZER_CONSTRUCT_CANCEL" ) return (name, "", text);
+		if ( item.IsMissing ) text += "\n\nThis isn't in S& Generals yet.";
+
+		void Add( string label ) => text += "\n\n" + files.Words( label );
+		if ( button.Command is "DOZER_CONSTRUCT" or "UNIT_BUILD" )
+		{
+			var makes = files.Objects[button.Object];
+			switch ( battle.CanMake( group[0], makes ) )
+			{
+				case MakeAnswer.NoMoney: Add( "TOOLTIP:TooltipNotEnoughMoneyToBuild" ); break;
+				case MakeAnswer.QueueFull: Add( "TOOLTIP:TooltipCannotPurchaseBecauseQueueFull" ); break;
+				case MakeAnswer.TooMany: Add( makes.KindOf.Contains( "STRUCTURE" ) ? "TOOLTIP:TooltipCannotBuildBuildingBecauseMaximumNumber" : "TOOLTIP:TooltipCannotBuildUnitBecauseMaximumNumber" ); break;
+			}
+			var needs = battle.Missing( makes, BattleGame.Player ).Select( row => string.Join( $" {files.Words( "CONTROLBAR:OrRequirement" )} ", row.Select( NameOf ) ) ).ToList();
+			if ( makes.NeedsScience ) needs.Add( files.Words( "CONTROLBAR:GeneralsPromotion" ) );
+			if ( needs.Count > 0 ) text += "\n" + files.Words( "CONTROLBAR:Requirements", string.Join( ", ", needs ) );
+			return (name, makes.BuildCost > 0 ? files.Words( "TOOLTIP:Cost", makes.BuildCost ) : "", text);
+		}
+		if ( button.Command is not ("PLAYER_UPGRADE" or "OBJECT_UPGRADE") || !files.Upgrades.TryGetValue( button.Upgrade, out var upgrade ) ) return (name, "", text);
+
+		if ( battle.HasUpgrade( BattleGame.Player, upgrade.Name ) ) return (name, "", files.Words( "TOOLTIP:AlreadyUpgradedDefault" ));
+		if ( !item.IsMissing )
+			switch ( battle.CanResearch( group[0], upgrade ) )
+			{
+				case MakeAnswer.NoMoney: Add( "TOOLTIP:TooltipNotEnoughMoneyToBuild" ); break;
+				case MakeAnswer.QueueFull: Add( "TOOLTIP:TooltipCannotPurchaseBecauseQueueFull" ); break;
+			}
+		return (name, files.Words( "TOOLTIP:Cost", upgrade.Cost ), text);
+	}
 
 	string NameOf( string name ) => files.Objects.TryGetValue( name, out var template ) ? files.NameOf( template ) : name;
 
-	public void Draw( CameraComponent camera, Vector2 mouse )
+	void DrawBox( Painter ui, Rect box )
 	{
-		var hud = camera.Hud;
-		var scale = Scale;
-		hud.DrawRect( bar, Panel, borderWidth: new Vector4( 0, 2, 0, 0 ), borderColor: Edge );
-
-		var (made, used) = battle.PowerOf( BattleGame.Player );
-		var left = 24 * scale;
-		hud.DrawText( $"${battle.MoneyOf( BattleGame.Player )}", 30 * scale, new Color( 1, 0.9f, 0.45f ), new Vector2( left, bar.Top + 12 * scale ) );
-		hud.DrawText( $"Power {used} of {made}", 18 * scale, made >= used ? Color.Green : Color.Red, new Vector2( left, bar.Top + 52 * scale ) );
-		if ( owner is null ) return;
-
-		hud.DrawText( files.NameOf( owner.Template ), 20 * scale, Color.White, new Vector2( left, bar.Top + 82 * scale ) );
-		var detail = owner.Boxes > 0 || owner.Template.Economy.IsTruck ? $"{owner.Boxes} supply boxes" : $"{MathF.Ceiling( owner.Health )} of {owner.Template.MaxHealth}";
-		hud.DrawText( detail, 16 * scale, Color.White.WithAlpha( 0.7f ), new Vector2( left, bar.Top + 110 * scale ) );
-
-		if ( cancel.Width > 0 )
-		{
-			hud.DrawRect( cancel, Dim.WithAlpha( cancel.IsInside( mouse ) ? 1 : 0.6f ) );
-			hud.DrawText( $"Cancel ({(int)owner.Construction}% built)", 18 * scale, Color.White, cancel, TextFlag.Center );
-		}
-
-		foreach ( var item in shown )
-		{
-			DrawPicture( hud, item.Button.Image, item.Area, files.Words( item.Button.Label ), item.Answer == MakeAnswer.Ok ? Color.White : Dim, item.Area.IsInside( mouse ) );
-		}
-		foreach ( var (job, area) in jobs )
-		{
-			DrawPicture( hud, job.Upgrade?.Image ?? job.Template.ButtonImage, area, job.Upgrade is { } upgrade ? files.Words( upgrade.Label ) : files.NameOf( job.Template ), Color.White, area.IsInside( mouse ) );
-			hud.DrawRect( new Rect( area.Left, area.Top, area.Width, area.Height * (1 - job.Done) ), Color.Black.WithAlpha( 0.55f ) );
-			hud.DrawText( $"{(int)(job.Done * 100)}%", 16 * scale, Color.White, area, TextFlag.Center );
-		}
-
-		if ( shown.FirstOrDefault( x => x.Area.IsInside( mouse ) ) is { Button: not null } over ) DrawTip( hud, over );
-		else if ( jobs.Any( x => x.Area.IsInside( mouse ) ) ) game.Tell( "Click to cancel and get the money back" );
+		if ( files.Picture( "Helpbox-top" ) is not { } top || files.Picture( "Helpbox-middle" ) is not { } middle || files.Picture( "Helpbox-bottom" ) is not { } bottom ) return;
+		Tile( ui, middle, new Rect( box.Left, box.Top + top.Height, box.Width, box.Height - top.Height - bottom.Height ), isAcross: false );
+		ui.Texture( bottom, new Rect( box.Left, box.Bottom - bottom.Height, box.Width, bottom.Height ) );
+		ui.Texture( top, new Rect( box.Left, MathF.Min( box.Top, box.Bottom - bottom.Height - top.Height ), box.Width, top.Height ) );
 	}
 
-	void DrawPicture( HudPainter hud, string image, Rect area, string words, Color tint, bool isOver )
+	/// <summary>Repeats a picture one way, cutting off the last one, and stretches it the other way.</summary>
+	static void Tile( Painter ui, Texture picture, Rect area, bool isAcross )
 	{
-		if ( files.Picture( image ) is { } picture ) hud.DrawTexture( picture, area, tint );
+		if ( area.Width <= 0 || area.Height <= 0 ) return;
+		using var scope = ui.Scope();
+		ui.Clip( area );
+		if ( isAcross )
+			for ( var x = area.Left; x < area.Right; x += picture.Width ) ui.Texture( picture, new Rect( x, area.Top, picture.Width, area.Height ) );
 		else
-		{
-			hud.DrawRect( area, Dim );
-			hud.DrawText( words, 13 * Scale, tint, area, TextFlag.Center | TextFlag.WordWrap );
-		}
-		if ( isOver ) hud.DrawRect( area, Color.Transparent, borderWidth: new Vector4( 2 ), borderColor: Edge );
+			for ( var y = area.Top; y < area.Bottom; y += picture.Height ) ui.Texture( picture, new Rect( area.Left, y, area.Width, picture.Height ) );
 	}
 
-	void DrawTip( HudPainter hud, Shown item )
+	void Image( Painter ui, string name, Rect area, bool isGrey = false, Color? tint = null )
 	{
-		var scale = Scale;
-		var area = new Rect( Math.Clamp( item.Area.Left, 8, Screen.Width - 490 * scale ), bar.Top - 190 * scale, 480 * scale, 180 * scale );
-		hud.DrawRect( area, Panel, borderWidth: new Vector4( 1 ), borderColor: Edge );
-		var inside = area.Shrink( 12 * scale );
-		var title = files.Words( item.Button.Label );
-		if ( item.Makes is { } makes ) title += $"  ${makes.BuildCost}  {battle.FramesToMake( makes, BattleGame.Player ) / IniFile.FramesPerSecond}s";
-		if ( item.Upgrade is { } upgrade ) title += $"  ${upgrade.Cost}  {upgrade.Frames / IniFile.FramesPerSecond}s";
-		hud.DrawText( title, 18 * scale, new Color( 1, 0.9f, 0.45f ), inside, TextFlag.LeftTop );
-		var top = 28 * scale;
-		if ( item.Answer != MakeAnswer.Ok )
-		{
-			hud.DrawText( Problem( item ), 15 * scale, new Color( 1, 0.45f, 0.35f ), new Rect( inside.Left, inside.Top + top, inside.Width, 20 * scale ), TextFlag.LeftTop );
-			top += 24 * scale;
-		}
-		hud.DrawText( files.Words( item.Button.Description ), 15 * scale, Color.White, new Rect( inside.Left, inside.Top + top, inside.Width, inside.Height - top ), TextFlag.LeftTop | TextFlag.WordWrap );
+		if ( files.Picture( name, isGrey ) is { } picture ) ui.Texture( picture, area, tint );
+	}
+
+	static void Fill( Painter ui, Rect area, Color color )
+	{
+		using var scope = ui.Scope();
+		ui.Fill = color;
+		ui.Rect( area );
+	}
+
+	/// <summary>A line of one pixel along the inside.</summary>
+	static void Frame( Painter ui, Rect area, Color color )
+	{
+		Fill( ui, new Rect( area.Left, area.Top, area.Width, 1 ), color );
+		Fill( ui, new Rect( area.Left, area.Bottom - 1, area.Width, 1 ), color );
+		Fill( ui, new Rect( area.Left, area.Top, 1, area.Height ), color );
+		Fill( ui, new Rect( area.Right - 1, area.Top, 1, area.Height ), color );
+	}
+
+	TextStyle Style( LayoutWindow window ) => new( window.Font == "Generals" ? "Arial" : window.Font, files.FontPixels( window.FontSize ) ) { FontWeight = window.IsBold ? 700 : 400 };
+
+	void Text( Painter ui, string name, string text, float down = 0 )
+	{
+		var area = Area( name );
+		area.Position += new Vector2( 0, down );
+		Words( ui, files.Windows[name], text, area );
+	}
+
+	/// <summary>Text halfway down its window, with a shadow one pixel off.</summary>
+	void Words( Painter ui, LayoutWindow window, string text, Rect area )
+	{
+		if ( string.IsNullOrEmpty( text ) ) return;
+		const float margin = 7;
+		var inside = window.IsCentered ? area : new Rect( area.Left + margin, area.Top, area.Width - 10, area.Height );
+		var style = Style( window ) with { Alignment = (window.IsCentered ? TextFlag.Center : TextFlag.LeftCenter) | TextFlag.WordWrap };
+		using var scope = ui.Scope();
+		ui.TextStyle = style with { Color = Color.Black };
+		ui.Text( text, new Rect( inside.Position + 1, inside.Size ) );
+		ui.TextStyle = style with { Color = GameFiles.ToColor( window.TextColor ) };
+		ui.Text( text, inside );
 	}
 }

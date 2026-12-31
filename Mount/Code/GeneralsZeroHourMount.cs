@@ -39,7 +39,7 @@ public sealed class GeneralsZeroHourMount : BaseGameMount
 		{
 			if ( path.EndsWith( ".dds" ) || path.EndsWith( ".tga" ) )
 				context.Add( ResourceType.Texture, path, new ArchiveTexture( path ) );
-			else if ( path.EndsWith( ".ini" ) )
+			else if ( path.EndsWith( ".ini" ) || path.EndsWith( ".wnd" ) )
 				context.Add( ResourceType.Text, path, new ArchiveData( path ) );
 			else if ( path.EndsWith( ".map" ) || path.EndsWith( ".csf" ) )
 				context.Add( ResourceType.Binary, path, new ArchiveData( path ) );

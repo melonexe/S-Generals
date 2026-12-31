@@ -68,7 +68,7 @@ public static class IniFile
 		"InheritableModule", "OverrideableByLikeKind", "AddModule", "ReplaceModule",
 		"DefaultConditionState", "ConditionState", "TransitionState", "Turret", "AltTurret",
 		"SideInfo", "SkirmishBuildList", "Structure", "SkillSet1", "SkillSet2", "SkillSet3", "SkillSet4", "SkillSet5",
-		"AttackAreaDecal", "TargetingReticleDecal", "GridDecalTemplate", "DeliveryDecal"
+		"ImagePart", "AnimatingPart", "AttackAreaDecal", "TargetingReticleDecal", "GridDecalTemplate", "DeliveryDecal"
 	};
 
 	public static IEnumerable<Block> Read( string text )

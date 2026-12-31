@@ -20,7 +20,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Building with a dozer, repairing, cancelling and selling | Tested outside s&box; building and selling also in s&box |
 | Supply trucks | Tested outside s&box, and seen working in s&box; they load beside a building instead of driving into it, so trips are a little shorter than the original's |
 | Training units, the queue and rally points | Tested outside s&box, and in s&box for China's barracks and war factory |
-| Command bar with the original's pictures, names and descriptions | Works in s&box; pressed from a script, not yet with a real mouse |
+| Command bar, health bars and messages like the original's | China's bar works in s&box, laid out by the original's own window files and drawn with its pictures, text and colours. It was checked against EA's source, not side by side with the running game, and clicked from a script, not yet with a real mouse |
 | Upgrades | China's Chain Guns, Black Napalm, Uranium Shells, Nuclear Tanks and Nationalism, tested outside s&box with the original's data; Chain Guns also researched in s&box. The opponent buys them when it has money to spare |
 | Hordes and Gattling guns that speed up | Tested outside s&box; the marker under units in a horde isn't shown yet |
 | Computer opponent | Tested outside s&box, where it beats a player who does nothing in about 4 minutes, and seen attacking in s&box. It uses the original's base plan and build delays, but what it builds next and which units it sends are chosen by this project, because the original's skirmish scripts can't run yet |
@@ -36,7 +36,9 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 - Experience, generals' points and special powers
 - Aircraft, transports, garrisons, capturing buildings, stealth, mines and crushing
 - Fog of war and the radar
-- Water, bridges, roads, the radiation and fire some weapons leave behind, particle effects and the original's interface frame
+- Water, bridges, roads, the radiation and fire some weapons leave behind, and particle effects
+- In the interface: what the options, chat, beacon and general's buttons open, the warning light when you're attacked, the original's mouse pointers, and the frames for the other sides. Command buttons for things that aren't made yet are grey and say so
+- The original's exact lettering: it uses Windows' Arial and Times New Roman, so the text here relies on those being installed
 - Music, the announcer and looping sounds
 - Campaigns, Generals Challenge, saving and multiplayer
 
@@ -50,6 +52,8 @@ Open the project in s&box and press Play. Without Zero Hour on Steam you get a s
 - With a supply truck, right click supplies or a supply centre
 - With a building, right click the ground to set where its new units gather
 - Command bar: click a button to build or train, and click something in the queue to cancel it
+- Attack move: click its button, then the ground
+- The red button with an arrow lowers the bar, and the crossed tools find a dozer with nothing to do
 - Placing a building: click to put it down, drag before letting go to turn it, right click to stop
 - W, A, S, D: move the camera
 - Mouse wheel: zoom
