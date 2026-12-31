@@ -21,7 +21,7 @@ sealed class ArchiveModel( string path ) : ResourceLoader<GeneralsZeroHourMount>
 		[VertexLayout.BlendWeight] public Color32 Weights;
 	}
 
-	readonly Dictionary<(string, W3dFile.Shader, bool), Material> materials = new();
+	readonly Dictionary<(string, W3dFile.Shader, bool, string), Material> materials = new();
 
 	protected override object Load()
 	{
@@ -118,7 +118,7 @@ sealed class ArchiveModel( string path ) : ResourceLoader<GeneralsZeroHourMount>
 			var shader = group.Key.Shader < source.Shaders.Count ? source.Shaders[(int)group.Key.Shader] : default;
 			var indices = group.SelectMany( t => source.Indices.Skip( t * 3 ).Take( 3 ) ).ToArray();
 
-			var mesh = new Mesh( GetMaterial( texture, shader, source.IsTwoSided ) );
+			var mesh = new Mesh( GetMaterial( texture, shader, source.IsTwoSided, SideColor( source.Name, texture ) ) );
 			mesh.CreateVertexBuffer( vertices.Length, vertices.AsSpan() );
 			mesh.CreateIndexBuffer( indices.Length, indices );
 			mesh.Bounds = BBox.FromPoints( vertices.Select( x => x.Position ) );
@@ -129,11 +129,16 @@ sealed class ArchiveModel( string path ) : ResourceLoader<GeneralsZeroHourMount>
 	/// <summary>Ids are stored once for the whole mesh or once per triangle. Unset ones are uint.MaxValue.</summary>
 	static uint Pick( uint[] ids, int triangle ) => ids.Length switch { 0 => uint.MaxValue, 1 => ids[0], _ => ids[triangle] };
 
-	Material GetMaterial( string texture, W3dFile.Shader shader, bool twoSided )
-	{
-		if ( materials.TryGetValue( (texture, shader, twoSided), out var material ) ) return material;
+	/// <summary>How a mesh shows its side's colour, which the game reads from the end of the material's name: all over, or where its texture is see-through.</summary>
+	static string SideColor( string mesh, string texture )
+		=> mesh[(mesh.IndexOf( '.' ) + 1)..].StartsWith( "HOUSECOLOR", StringComparison.OrdinalIgnoreCase ) ? "_sidetint"
+		: texture?.StartsWith( "ZHCA", StringComparison.OrdinalIgnoreCase ) == true ? "_sidemask" : "";
 
-		material = Material.Create( $"{Path}_{materials.Count}", "shaders/complex.shader" );
+	Material GetMaterial( string texture, W3dFile.Shader shader, bool twoSided, string sideColor )
+	{
+		if ( materials.TryGetValue( (texture, shader, twoSided, sideColor), out var material ) ) return material;
+
+		material = Material.Create( $"{Path}_{materials.Count}{sideColor}", "shaders/complex.shader" );
 		material.Set( "g_tColor", Host.FindTexture( texture ) ?? Texture.White );
 
 		// The original has none of these. Anything left unset shows as a checked error texture
@@ -146,7 +151,7 @@ sealed class ArchiveModel( string path ) : ResourceLoader<GeneralsZeroHourMount>
 		if ( shader.Translucent || shader.Additive ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		if ( shader.Additive ) material.SetFeature( "F_ADDITIVE_BLEND", 1 );
 		if ( twoSided ) material.SetFeature( "F_RENDER_BACKFACES", 1 );
-		return materials[(texture, shader, twoSided)] = material;
+		return materials[(texture, shader, twoSided, sideColor)] = material;
 	}
 }
 

@@ -34,6 +34,10 @@ public sealed class GameFiles
 	/// <summary>Command set name to what its buttons can make.</summary>
 	public Dictionary<string, HashSet<string>> Makes = new();
 
+	/// <summary>Color name, such as ColorRed, to its color.</summary>
+	public Dictionary<string, Color> Colors = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<(string Material, Color Color), Material> colored = new();
+
 	/// <summary>Terrain name to its texture file. Empty on the test field.</summary>
 	public Dictionary<string, string> TerrainTextures = new();
 	public bool IsTestField;
@@ -83,6 +87,8 @@ public sealed class GameFiles
 
 		files.Rules = GameRules.Read( await Text( "data/ini/default/gamedata.ini" ), await Text( "data/ini/gamedata.ini" ) );
 		files.Ai = AiRules.Read( await Text( "data/ini/default/aidata.ini" ) );
+		foreach ( var block in IniFile.Read( await Text( "data/ini/multiplayer.ini" ) ).Where( x => x.Type == "MultiplayerColor" ) )
+			foreach ( var field in block.Fields.Where( x => x.Name == "RGBColor" ) ) files.Colors[block.Name] = ReadColor( field );
 		files.buttons = CommandButton.ReadAll( await Text( "data/ini/default/commandbutton.ini" ) + "\n" + await Text( "data/ini/commandbutton.ini" ) );
 		files.commandSets = CommandButton.ReadSets( await Text( "data/ini/commandset.ini" ) );
 		files.Makes = files.commandSets.ToDictionary( x => x.Key, x => x.Value.Values.Select( name => files.buttons.GetValueOrDefault( name ) )
@@ -120,6 +126,34 @@ public sealed class GameFiles
 		using var whole = Texture.Load( path )?.GetBitmap( 0 );
 		using var part = whole?.Crop( new Rect( image.Left, image.Top, image.Right - image.Left, image.Bottom - image.Top ) );
 		return pictures[name] = part?.ToTexture( false );
+	}
+
+	/// <summary>Written as R:255 G:0 B:0.</summary>
+	static Color ReadColor( IniFile.Field field )
+	{
+		var parts = string.Join( " ", field.Values ).Split( [' ', ':'], StringSplitOptions.RemoveEmptyEntries );
+		return new Color( IniFile.ParseNumber( parts[1] ) / 255, IniFile.ParseNumber( parts[3] ) / 255, IniFile.ParseNumber( parts[5] ) / 255 );
+	}
+
+	/// <summary>A model's material in a side's color, or null when it doesn't show one. The mount marks those that do.</summary>
+	public Material Colored( Material material, Color color )
+	{
+		bool isTint = material.Name.Contains( "_sidetint" ), isMask = material.Name.Contains( "_sidemask" );
+		if ( !isTint && !isMask ) return null;
+		if ( colored.TryGetValue( (material.Name, color), out var known ) ) return known;
+
+		var copy = material.CreateCopy();
+		if ( isTint ) copy.Set( "g_vColorTint", color );
+		else if ( material.GetTexture( "g_tColor" )?.GetBitmap( 0 ) is { } bitmap )
+		{
+			using ( bitmap )
+			{
+				// The more see-through the texture is, the more of the side's color shows
+				bitmap.SetPixels( bitmap.GetPixels().Select( x => Color.Lerp( color, x, x.a ).WithAlpha( 1 ) ).ToArray() );
+				copy.Set( "g_tColor", bitmap.ToTexture( true ) );
+			}
+		}
+		return colored[(material.Name, color)] = copy;
 	}
 
 	/// <summary>Null when the game has no such file, which a few of its sounds name.</summary>

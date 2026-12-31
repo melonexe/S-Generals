@@ -37,6 +37,7 @@ public sealed class BattleGame : Component
 	readonly Dictionary<Unit, View> views = new();
 	readonly List<(Vector3 From, Vector3 To, float Until)> tracers = new();
 	readonly HashSet<Unit> selected = new();
+	Unit hovered;
 	readonly List<(UnitModel Model, GameObject Object, float Until)> dead = new();
 	readonly List<(GameObject Object, Vector2 Position)> props = new();
 	readonly List<(string Text, Vector3 At, float From)> floating = new();
@@ -193,7 +194,8 @@ public sealed class BattleGame : Component
 			view.LocalScale = new Vector3( template.MajorRadius * 2, template.MinorRadius * 2, template.Height ) / 50;
 			view.GetComponent<ModelRenderer>().Tint = TeamColor( team );
 		}
-		var unitModel = model is null ? null : new UnitModel( unit, files, view.GetComponent<SkinnedModelRenderer>() );
+		var unitModel = model is null ? null : new UnitModel( unit, files, view.GetComponent<SkinnedModelRenderer>(), team == 0 ? null : TeamColor( team ) );
+		unitModel?.ShowColor();
 		unitModel?.Update( battle.Frame );
 		views[unit] = new View { Object = view, Model = unitModel, From = ground, To = ground, FromAngle = angle, ToAngle = angle };
 	}
@@ -218,7 +220,7 @@ public sealed class BattleGame : Component
 		return item;
 	}
 
-	static Color TeamColor( int team ) => team switch { 1 => new Color( 0.25f, 0.5f, 1 ), 2 => new Color( 1, 0.3f, 0.2f ), _ => new Color( 0.7f, 0.7f, 0.65f ) };
+	Color TeamColor( int team ) => team switch { Player => files.Colors.GetValueOrDefault( "ColorBlue", new Color( 0.25f, 0.5f, 1 ) ), Enemy => files.Colors.GetValueOrDefault( "ColorRed", new Color( 1, 0.3f, 0.2f ) ), _ => new Color( 0.7f, 0.7f, 0.65f ) };
 
 	Vector3 GroundPoint( Vector2 position ) => new( position.x, position.y, files.Map.GroundAt( position.x, position.y ) );
 
@@ -249,6 +251,7 @@ public sealed class BattleGame : Component
 
 		CheckForEnd();
 
+		hovered = UnitAt( Mouse.Position );
 		foreach ( var (unit, view) in views ) Show( unit, view );
 		ShowRally();
 		ShowWords();
@@ -283,12 +286,11 @@ public sealed class BattleGame : Component
 			if ( !hidden ) Camera.Hud.DrawText( $"{(int)unit.Construction}%", 20, Color.White, new Rect( middle.x - 40, middle.y - 12, 80, 24 ), TextFlag.Center );
 		}
 
-		// shortcut: a red bar tells enemies apart, use the original's team colours once models can be recoloured
-		if ( unit.Team == Enemy ) ShowHealth( unit, position, Color.Red );
-		if ( !selected.Contains( unit ) ) return;
+		var isSelected = selected.Contains( unit );
+		if ( isSelected || (unit == hovered && unit.Team != 0) ) ShowHealth( unit, position, unit.Team == Player ? Color.Green : Color.Red );
+		if ( !isSelected ) return;
 		var points = Enumerable.Range( 0, 25 ).Select( i => position + new Vector3( MathF.Cos( i * MathF.Tau / 24 ), MathF.Sin( i * MathF.Tau / 24 ), 0 ) * unit.Radius + Vector3.Up * 2 );
 		DebugOverlay.Line( points, Color.Green );
-		ShowHealth( unit, position, Color.Green );
 	}
 
 	void ShowHealth( Unit unit, Vector3 position, Color color )

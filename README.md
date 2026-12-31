@@ -22,6 +22,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 | Training units, the queue and rally points | Tested outside s&box, and in s&box for China's barracks and war factory |
 | Command bar with the original's pictures, names and descriptions | Works in s&box; pressed from a script, not yet with a real mouse |
 | Computer opponent | Tested outside s&box, where it beats a player who does nothing in about 4 minutes, and seen attacking in s&box. It uses the original's base plan and build delays, but what it builds next and which units it sends are chosen by this project, because the original's skirmish scripts can't run yet |
+| Team colours | Work in s&box, in the original's blue for you and red for the opponent |
 | Winning and losing | Works in s&box, by the original's rule for skirmishes |
 
 ## What's missing
@@ -31,7 +32,7 @@ An unofficial s&box project that reads *Command & Conquer: Generals – Zero Hou
 - Upgrades, experience, generals' points and special powers
 - Aircraft, transports, garrisons, capturing buildings, stealth, mines and crushing
 - Fog of war and the radar
-- Terrain blending, water, bridges, roads, team colours, particle effects and the original's interface frame
+- Terrain blending, water, bridges, roads, particle effects and the original's interface frame
 - Music, the announcer and looping sounds
 - Campaigns, Generals Challenge, saving and multiplayer
 

@@ -8,7 +8,7 @@ using SGenerals.Logic;
 namespace SGenerals;
 
 /// <summary>Shows a unit's original model: picks the model and animation for what it is doing, and turns its turret.</summary>
-sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer renderer )
+sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer renderer, Color? color )
 {
 	/// <summary>How long a muzzle flash stays, in steps of the rules.</summary>
 	const int FlashFrames = 3;
@@ -17,6 +17,7 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 	ModelState.Animation animation;
 	float speed;
 	bool backwards;
+	int painted;
 
 	BoneCollection.Bone turret;
 	BoneCollection.Bone[] onTurret = [];
@@ -31,7 +32,11 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 		var next = unit.Template.StateFor( unit.Conditions( frame ) );
 		if ( next is not null && next != state )
 		{
-			if ( state?.Model != next.Model && files.ModelOf( next.Model ) is { } model ) renderer.Model = model;
+			if ( state?.Model != next.Model && files.ModelOf( next.Model ) is { } model )
+			{
+				renderer.Model = model;
+				ShowColor();
+			}
 			state = next;
 			renderer.Enabled = state.Model != "";
 			FindBones();
@@ -41,6 +46,16 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 		{
 			Play();
 		}
+	}
+
+	/// <summary>Paints the parts of the model that show whose it is.</summary>
+	public void ShowColor()
+	{
+		if ( color is not { } side ) return;
+		// The last model may have had more materials than this one
+		for ( var i = 0; i < Math.Max( renderer.Materials.Count, painted ); i++ )
+			renderer.Materials.SetOverride( i, i < renderer.Materials.Count ? files.Colored( renderer.Materials.GetOriginal( i ), side ) : null );
+		painted = renderer.Materials.Count;
 	}
 
 	bool Finished => renderer.SceneModel.IsValid() && renderer.Sequence.IsFinished;
