@@ -178,6 +178,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		unit.Entering = null;
 		(unit.Target, unit.Chase) = (null, false);
 		unit.Advance = null;
+		(unit.Clearing, unit.ClearAt, unit.DisarmFrame) = (null, null, 0);
 		(unit.Work, unit.IsWorking, unit.Hauling, unit.Dock) = (null, false, false, null);
 		unit.Path.Clear();
 	}
@@ -196,11 +197,13 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			Drive( unit );
 			DoEnter( unit );
 			DoWork( unit );
+			DoClear( unit );
 			DoHaul( unit );
 			DoTrain( unit );
 			DoSell( unit );
 		}
 		Separate();
+		CheckMines();
 
 		foreach ( var shot in shots.Where( x => x.Frame <= Frame ).ToArray() ) Land( shot );
 		shots.RemoveAll( x => x.Frame <= Frame );
@@ -345,6 +348,12 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			}
 			Hurt( victim, (distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage) * shot.DamageShare, weapon, shot.Shooter );
 		}
+		foreach ( var mine in Mines.Where( x => x.Left > 0 && (x.Team == shot.Shooter.Team ? weapon.HurtsAllies : weapon.HurtsEnemies) ).ToArray() )
+		{
+			var distance = MathF.Max( 0, Vector2.Distance( position, mine.Position ) - mine.Template.MajorRadius );
+			if ( distance <= radius ) HurtMine( mine, (distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage) * shot.DamageShare, weapon );
+		}
+		if ( Objects.TryGetValue( weapon.ProjectileObject ?? "", out var shell ) && shell.NeutronRadius > 0 ) NeutronBlast( position, shell.NeutronRadius, shot.Shooter, weapon );
 	}
 
 	void Hurt( Unit unit, float damage, WeaponTemplate weapon, Unit attacker )
@@ -358,12 +367,18 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 			if ( unit.Garrison.Count > 0 && IsTooDamaged( unit ) ) Evacuate( unit );
 			return;
 		}
+		Kill( unit, weapon.DeathType );
+	}
+
+	void Kill( Unit unit, string deathType )
+	{
+		unit.Health = 0;
 		if ( unit.Locomotor is null ) Paths.Unblock( unit );
 		foreach ( var job in unit.Queue ) Pay( unit.Team, job.Cost );
 		unit.Queue.Clear();
 		Evacuate( unit );
-		BlowUp( unit, weapon.DeathType );
-		Died?.Invoke( unit, weapon.DeathType );
+		BlowUp( unit, deathType );
+		Died?.Invoke( unit, deathType );
 	}
 
 	/// <summary>The nearest enemy in sight that this unit can hurt. Team 0 is nobody's enemy.</summary>

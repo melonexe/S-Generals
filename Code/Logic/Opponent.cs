@@ -192,7 +192,7 @@ public sealed class Opponent
 	void TrainAny( Func<ObjectTemplate, bool> fits )
 	{
 		foreach ( var building in Mine.Where( x => x.IsStructure && x.IsReady ).ToArray() )
-			foreach ( var name in battle.Makes.GetValueOrDefault( building.Template.CommandSet ) ?? [] )
+			foreach ( var name in battle.Makes.GetValueOrDefault( battle.CommandSetOf( building ) ) ?? [] )
 				if ( battle.Objects.TryGetValue( name, out var what ) && fits( what ) && battle.Train( building, what ) == MakeAnswer.Ok ) return;
 	}
 
@@ -229,8 +229,8 @@ public sealed class Opponent
 	void Research()
 	{
 		foreach ( var building in Mine.Where( x => x.IsReady && x.Queue.Count == 0 ).ToArray() )
-			foreach ( var name in battle.Researches.GetValueOrDefault( building.Template.CommandSet ) ?? [] )
-				if ( battle.Upgrades.TryGetValue( name, out var upgrade ) && !upgrade.IsForOne && battle.MoneyOf( team ) >= upgrade.Cost * 2 && battle.Research( building, upgrade ) == MakeAnswer.Ok ) return;
+			foreach ( var name in battle.Researches.GetValueOrDefault( battle.CommandSetOf( building ) ) ?? [] )
+				if ( battle.Upgrades.TryGetValue( name, out var upgrade ) && battle.MoneyOf( team ) >= upgrade.Cost * (upgrade.IsForOne ? 6 : 2) && battle.Research( building, upgrade ) == MakeAnswer.Ok ) return;
 	}
 
 	void Lead()

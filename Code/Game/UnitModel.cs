@@ -60,6 +60,12 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 		painted = renderer.Materials.Count;
 	}
 
+	public void SetColor( Color side )
+	{
+		color = side;
+		ShowColor();
+	}
+
 	bool Finished => renderer.SceneModel.IsValid() && renderer.Sequence.IsFinished;
 
 	void Play()
@@ -107,6 +113,8 @@ sealed class UnitModel( Unit unit, GameFiles files, SkinnedModelRenderer rendere
 		if ( state is not null && renderer.SceneModel.IsValid() ) SetBones( turretAngle, frame );
 		if ( state?.Rises == true && unit.Construction >= 0 ) to.Position += Vector3.Down * unit.Template.Height * (1 - unit.Construction / 100);
 		renderer.WorldTransform = to;
+		if ( unit.IsUnpowered ) renderer.PlaybackRate = 0;
+		else if ( darkness >= 1 ) renderer.PlaybackRate = backwards ? 0 : speed;
 		if ( unit.IsUnpowered == (darkness >= 1) && darkness is 0 or 1 ) return;
 		// shortcut: the original takes half off each color, this halves it
 		darkness = Math.Clamp( darkness + (unit.IsUnpowered ? Time.Delta : -Time.Delta), 0, 1 );

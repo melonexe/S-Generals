@@ -52,7 +52,9 @@ public sealed class BattleGame : Component
 	GameObject ghost;
 	float placeAngle;
 	Vector3? placeAt;
-	bool settingRally, attackMoving;
+	bool settingRally, attackMoving, clearing;
+	readonly Dictionary<Mine, MineLights> mines = new();
+	float nextMineNotice;
 	int nextPowerWarning;
 
 	Vector3 focus;
@@ -126,6 +128,19 @@ public sealed class BattleGame : Component
 		{
 			sounds.Play( building.Template.ExitSound, unit.Team, GroundPoint( building.Position ) );
 			if ( views.TryGetValue( unit, out var view ) ) (view.From, view.To) = (GroundPoint( unit.Position ), GroundPoint( unit.Position ));
+		};
+		battle.MineLaid += AddMine;
+		battle.MineGone += mine =>
+		{
+			if ( mines.Remove( mine, out var view ) ) view.Object.Destroy();
+		};
+		battle.MineFound += TellOfMine;
+		battle.MineBlew += ( mine, weapon, at ) => sounds.PlayEffect( weapon.FireFX, mine.Team, GroundPoint( at ) );
+		battle.Disarmed += ( dozer, weapon, at ) => sounds.PlayEffect( weapon.FireFX, dozer.Team, GroundPoint( at ) );
+		battle.Abandoned += unit =>
+		{
+			selected.Remove( unit );
+			if ( views.TryGetValue( unit, out var view ) ) view.Model?.SetColor( TeamColor( 0 ) );
 		};
 		battle.BlewUp += ( unit, weapon ) =>
 		{
@@ -235,6 +250,26 @@ public sealed class BattleGame : Component
 		views[unit] = new View { Object = view, Model = unitModel, From = ground, To = ground, FromAngle = angle, ToAngle = angle };
 	}
 
+	void AddMine( Mine mine )
+	{
+		// Lies flat on the slope
+		Vector2 at = mine.Position;
+		var step = MapFile.CellSize;
+		var normal = Vector3.Cross( GroundPoint( at + new Vector2( step, 0 ) ) - GroundPoint( at - new Vector2( step, 0 ) ), GroundPoint( at + new Vector2( 0, step ) ) - GroundPoint( at - new Vector2( 0, step ) ) ).Normal;
+		mines[mine] = new MineLights( mine, files, GameObject, GroundPoint( at ), Rotation.FromToRotation( Vector3.Up, normal ) * Rotation.FromYaw( mine.Angle.RadianToDegree() ), battle.Frame );
+	}
+
+	/// <summary>A whole ring is found at once, so this speaks up only now and then.</summary>
+	void TellOfMine( Mine mine )
+	{
+		const int quiet = 10;
+		if ( Time.Now < nextMineNotice ) return;
+		nextMineNotice = Time.Now + quiet;
+		var isOurs = mine.Team == Player;
+		Tell( files.Words( isOurs ? "MESSAGE:StealthNeutralized" : "MESSAGE:StealthDiscovered" ) );
+		sounds.Play( files.CommonSounds.GetValueOrDefault( isOurs ? "StealthNeutralizedSound" : "StealthDiscoveredSound" ), Player, GroundPoint( mine.Position ) );
+	}
+
 	/// <summary>Leaves a unit's body or a building's ruins behind when the original has them.</summary>
 	// shortcut: bodies vanish after a few seconds, the original sinks them into the ground
 	void Bury( View view, float stay )
@@ -290,6 +325,7 @@ public sealed class BattleGame : Component
 
 		hovered = UnitAt( Mouse.Position );
 		foreach ( var (unit, view) in views ) Show( unit, view );
+		foreach ( var (mine, view) in mines ) view.Show( mine.Left > 0 && battle.IsSeenBy( mine, Player ), battle.Frame + behind );
 		ShowRally();
 		ShowWords();
 		bar.Draw( Camera, Mouse.Position );
@@ -425,6 +461,12 @@ public sealed class BattleGame : Component
 		{
 			if ( Input.Pressed( "attack1" ) && GroundUnder( mouse ) is { } there ) Order( there, isAttack: true );
 			if ( Input.Pressed( "attack1" ) || Input.Pressed( "attack2" ) ) attackMoving = false;
+			return;
+		}
+		if ( clearing )
+		{
+			if ( Input.Pressed( "attack1" ) && GroundUnder( mouse ) is { } minefield ) ClearMines( minefield );
+			if ( Input.Pressed( "attack1" ) || Input.Pressed( "attack2" ) ) clearing = false;
 			return;
 		}
 		if ( Input.Pressed( "attack1" ) ) dragStart = mouse;
@@ -576,6 +618,12 @@ public sealed class BattleGame : Component
 
 	public void StartRally() => settingRally = true;
 	public void StartAttackMove() => attackMoving = true;
+	public void StartClearing() => clearing = true;
+
+	public void ClearMines( Vector3 at )
+	{
+		if ( selected.Count( x => battle.ClearMines( x, new Vector2( at.x, at.y ) ) ) > 0 ) Say( "VoiceDisarm" );
+	}
 
 	public void SetRally( Vector3 at )
 	{

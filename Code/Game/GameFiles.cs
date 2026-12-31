@@ -44,6 +44,8 @@ public sealed class GameFiles
 	/// <summary>The moving icon over something that has stopped, and how long each picture stays, in seconds.</summary>
 	public string[] StoppedIcon = [];
 	public float StoppedIconDelay;
+	/// <summary>The effects that are drawn so far, by name.</summary>
+	public Dictionary<string, BlinkEffect> Particles = new();
 	/// <summary>Special powers that have to be bought with a general's points first.</summary>
 	readonly HashSet<string> boughtPowers = new( StringComparer.OrdinalIgnoreCase );
 	float fontGrowth = 0.7f;
@@ -107,6 +109,8 @@ public sealed class GameFiles
 		files.StoppedIcon = stopped.Where( x => x.Name == "Image" ).Select( x => x.Text ).ToArray();
 		files.StoppedIconDelay = stopped.First( x => x.Name == "AnimationDelay" ).Number / 1000;
 		foreach ( var field in IniFile.Read( await Text( "data/ini/miscaudio.ini" ) ).SelectMany( x => x.Fields ).Where( x => x.Values.Length > 0 ) ) files.CommonSounds[field.Name] = field.Text;
+		var shown = files.Objects.Values.Where( x => x.Minefield is not null ).SelectMany( x => x.States ).SelectMany( x => x.Particles ).Select( x => x.Effect ).Distinct().ToArray();
+		files.Particles = BlinkEffect.ReadAll( await Text( "data/ini/particlesystem.ini" ), shown );
 		files.Effects = AudioEvent.ReadEffects( await Text( "data/ini/fxlist.ini" ) );
 		// Speech is in a folder named after the install's language, and wins over a file of the same name outside it
 		foreach ( var sound in mount.GetAll( ResourceType.Sound ).OrderBy( x => x.RelativePath.Count( c => c == '/' ) ) )
@@ -120,10 +124,11 @@ public sealed class GameFiles
 		files.commandSets = CommandButton.ReadSets( await Text( "data/ini/commandset.ini" ) );
 		files.Makes = files.ButtonsBySet( x => x.Command is "UNIT_BUILD" or "DOZER_CONSTRUCT" ? x.Object : null );
 		files.Upgrades = UpgradeTemplate.ReadAll( await Text( "data/ini/upgrade.ini" ) );
-		var useful = files.Objects.Values.SelectMany( x => x.Upgrades ).SelectMany( x => x.TriggeredBy ).Append( UpgradeTemplate.Nationalism ).ToHashSet();
-		// shortcut: of what an object buys only for itself, just the radar, add the others with what they put on it
-		var radars = files.Objects.Values.SelectMany( x => x.Upgrades ).Where( x => x.Kind == "RadarUpgrade" ).SelectMany( x => x.TriggeredBy ).ToHashSet();
-		files.Researches = files.ButtonsBySet( x => (x.Command == "PLAYER_UPGRADE" && useful.Contains( x.Upgrade )) || (x.Command == "OBJECT_UPGRADE" && radars.Contains( x.Upgrade )) ? x.Upgrade : null );
+		// Those that would only change buttons, or the armor of aircraft, aren't useful yet
+		var useful = files.Objects.Values.SelectMany( x => x.Upgrades ).Where( x => x.Kind is not ("CommandSetUpgrade" or "ArmorUpgrade") ).SelectMany( x => x.TriggeredBy ).Append( UpgradeTemplate.Nationalism ).ToHashSet();
+		// shortcut: of what an object buys only for itself, just the radar and mines, add the others with what they put on it
+		var own = files.Objects.Values.SelectMany( x => x.Upgrades ).Where( x => x.Kind is "RadarUpgrade" or "GenerateMinefieldBehavior" ).SelectMany( x => x.TriggeredBy.Concat( x.UpgradedBy ) ).ToHashSet();
+		files.Researches = files.ButtonsBySet( x => (x.Command == "PLAYER_UPGRADE" && useful.Contains( x.Upgrade )) || (x.Command == "OBJECT_UPGRADE" && own.Contains( x.Upgrade )) ? x.Upgrade : null );
 		// As in the original, the hand made ones are read last and win
 		foreach ( var file in mount.GetAll( ResourceType.Text ).Where( x => x.RelativePath.StartsWith( "data/ini/mappedimages/" ) ).OrderBy( x => x.RelativePath.Contains( "/handcreated/" ) ) )
 			InterfaceImage.ReadAll( await file.GetOrCreate() as string, files.images );
@@ -170,6 +175,9 @@ public sealed class GameFiles
 	/// <summary>Letters grow slower than the screen does, as in the original. In pixels.</summary>
 	public float FontPixels( int points )
 		=> MathF.Round( MathF.Floor( points * Math.Clamp( 1 + (Screen.Width / 800 - 1) * fontGrowth, 1, 2 ) ) * 96 / 72 );
+
+	/// <summary>A texture by its file name without the ending, or null.</summary>
+	public Texture WholePicture( string name ) => texturePaths.TryGetValue( name, out var path ) ? Texture.Load( path ) : null;
 
 	/// <summary>A picture from the interface, or null.</summary>
 	public Texture Picture( string name, bool isGrey = false )

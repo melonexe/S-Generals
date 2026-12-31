@@ -63,15 +63,16 @@ public sealed class UpgradeTemplate( string name )
 /// <summary>What an object does once its side has an upgrade.</summary>
 public sealed class UpgradeEffect
 {
-	public string Kind = "", DeathWeapon;
-	public string[] TriggeredBy = [], ConflictsWith = [];
+	public string Kind = "", DeathWeapon, CommandSet, MineName, UpgradedMineName;
+	/// <summary>UpgradedBy brings the better mines.</summary>
+	public string[] TriggeredBy = [], ConflictsWith = [], UpgradedBy = [];
 	public bool NeedsAll, StartsActive, WorksWithoutPower;
 	public DeathTypes Deaths = new();
 
 	/// <summary>Null for a module this project doesn't carry out yet.</summary>
 	public static UpgradeEffect Read( IniFile.Block module )
 	{
-		if ( module.Name is not ("WeaponSetUpgrade" or "WeaponBonusUpgrade" or "LocomotorSetUpgrade" or "RadarUpgrade" or "FireWeaponWhenDeadBehavior") ) return null;
+		if ( module.Name is not ("WeaponSetUpgrade" or "WeaponBonusUpgrade" or "LocomotorSetUpgrade" or "RadarUpgrade" or "FireWeaponWhenDeadBehavior" or "CommandSetUpgrade" or "ArmorUpgrade" or "GenerateMinefieldBehavior") ) return null;
 		var effect = new UpgradeEffect { Kind = module.Name };
 		foreach ( var field in module.Fields )
 		{
@@ -82,6 +83,10 @@ public sealed class UpgradeEffect
 				case "requiresalltriggers": effect.NeedsAll = field.Flag; break;
 				case "startsactive": effect.StartsActive = field.Flag; break;
 				case "disableproof": effect.WorksWithoutPower = field.Flag; break;
+				case "commandset": effect.CommandSet = field.Text; break;
+				case "minename": effect.MineName = field.Text; break;
+				case "upgradedminename": effect.UpgradedMineName = field.Text; break;
+				case "upgradedtriggeredby": effect.UpgradedBy = field.Values; break;
 				case "deathweapon": effect.DeathWeapon = field.Text; break;
 				case "deathtypes": effect.Deaths = new( field ); break;
 			}
@@ -91,6 +96,34 @@ public sealed class UpgradeEffect
 
 	public bool IsActive( Func<string, bool> has )
 		=> !ConflictsWith.Any( has ) && (StartsActive || (TriggeredBy.Length > 0 && (NeedsAll ? TriggeredBy.All( has ) : TriggeredBy.Any( has ))));
+}
+
+/// <summary>How a patch of mines goes off and grows back.</summary>
+public sealed class Minefield
+{
+	public string Weapon;
+	public int Count = 1, HealEvery = 1, HealAfter;
+	public float MoveAgain = 1, DrainPerFrame, HealAmount;
+	public bool Regenerates;
+
+	/// <summary>Healing is in a module of its own, which is listed after this one.</summary>
+	public void Read( IniFile.Block module )
+	{
+		foreach ( var field in module.Fields )
+		{
+			switch ( field.Name.ToLowerInvariant() )
+			{
+				case "detonationweapon": Weapon = field.Text; break;
+				case "numvirtualmines": Count = Math.Max( field.Integer, 1 ); break;
+				case "repeatdetonatemovethresh": MoveAgain = field.Number; break;
+				case "regenerates": Regenerates = field.Flag; break;
+				case "degenpercentpersecondaftercreatordies": DrainPerFrame = field.Speed / 100; break;
+				case "healingamount": HealAmount = field.Number; break;
+				case "healingdelay": HealEvery = Math.Max( field.Frames, 1 ); break;
+				case "starthealingdelay": HealAfter = field.Frames; break;
+			}
+		}
+	}
 }
 
 /// <summary>When units standing together count as a horde, which shoots faster.</summary>

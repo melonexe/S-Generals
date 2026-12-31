@@ -49,13 +49,16 @@ public sealed class Economy
 
 	/// <summary>Share of full health a dozer repairs each frame.</summary>
 	public float RepairRate;
+	/// <summary>How long an idle dozer waits before it looks for mines to clear, and how far it looks.</summary>
+	public int BoredFrames;
+	public float BoredRange;
 
 	public Economy Copy() => new()
 	{
 		CreatePoint = CreatePoint, RallyPoint = RallyPoint, ExitDelay = ExitDelay, MaxQueue = MaxQueue, Quantities = new( Quantities, Quantities.Comparer ),
 		HasDoor = HasDoor, DoorOpening = DoorOpening, DoorWait = DoorWait, DoorClosing = DoorClosing, CompleteFrames = CompleteFrames, FreeUnit = FreeUnit,
 		IsSupplySource = IsSupplySource, IsSupplyCenter = IsSupplyCenter, IsTruck = IsTruck, DeleteWhenEmpty = DeleteWhenEmpty,
-		StartingBoxes = StartingBoxes, MaxBoxes = MaxBoxes, CenterDelay = CenterDelay, SourceDelay = SourceDelay, ScanDistance = ScanDistance, RepairRate = RepairRate
+		StartingBoxes = StartingBoxes, MaxBoxes = MaxBoxes, CenterDelay = CenterDelay, SourceDelay = SourceDelay, ScanDistance = ScanDistance, RepairRate = RepairRate, BoredFrames = BoredFrames, BoredRange = BoredRange
 	};
 
 	public void Read( IniFile.Block module )
@@ -99,6 +102,7 @@ public sealed class Economy
 				(CenterDelay, SourceDelay) = (Frames( "SupplyCenterActionDelay" ), Frames( "SupplyWarehouseActionDelay" ));
 				break;
 			case "DozerAIUpdate":
+				(BoredFrames, BoredRange) = (Frames( "BoredTime" ), Number( "BoredRange" ));
 				RepairRate = Number( "RepairHealthPercentPerSecond" ) / 100 / IniFile.FramesPerSecond;
 				break;
 		}
@@ -122,7 +126,7 @@ public sealed class GameRules
 	public float SellShare = 0.5f, LowPowerPenalty = 1, LowPowerSlowest = 0.5f, LowPowerFastest = 0.8f;
 	/// <summary>What makes every weapon better.</summary>
 	public readonly WeaponBonuses Bonuses = new();
-	public float EdgeDistance = 30, SupplyBorder = 20, HeightVariation = 10;
+	public float EdgeDistance = 30, SupplyBorder = 20, HeightVariation = 10, MineDistance = 40;
 
 	/// <summary>Reads the files in order, so a later one wins.</summary>
 	public static GameRules Read( params string[] texts )
@@ -140,6 +144,7 @@ public sealed class GameRules
 				case "maxlowenergyproductionspeed": rules.LowPowerFastest = field.Number; break;
 				case "mindistfromedgeofmapforbuild": rules.EdgeDistance = field.Number; break;
 				case "weaponbonus": rules.Bonuses.Read( field ); break;
+				case "standardminefielddistance": rules.MineDistance = field.Number; break;
 				case "supplybuildborder": rules.SupplyBorder = field.Number; break;
 				case "allowedheightvariationforbuilding": rules.HeightVariation = field.Number; break;
 			}

@@ -80,7 +80,7 @@ public sealed partial class Battle
 
 	public MakeAnswer CanResearch( Unit building, UpgradeTemplate upgrade )
 	{
-		if ( !building.IsReady || Researches.GetValueOrDefault( building.Template.CommandSet )?.Contains( upgrade.Name ) != true ) return MakeAnswer.NotFromHere;
+		if ( !building.IsReady || Researches.GetValueOrDefault( CommandSetOf( building ) )?.Contains( upgrade.Name ) != true ) return MakeAnswer.NotFromHere;
 		if ( HasUpgrade( building, upgrade.Name ) ) return MakeAnswer.AlreadyDone;
 		if ( (upgrade.IsForOne ? [building] : Owned( building.Team )).Any( x => x.Queue.Any( job => job.Upgrade == upgrade ) ) ) return MakeAnswer.Underway;
 		if ( building.Queue.Count >= building.Template.Economy.MaxQueue ) return MakeAnswer.QueueFull;
@@ -119,6 +119,8 @@ public sealed partial class Battle
 		unit.HasBetterWeapons = HasEffect( unit.Template, unit, "WeaponSetUpgrade" );
 		unit.HasWeaponBonus = HasEffect( unit.Template, unit, "WeaponBonusUpgrade" );
 		unit.HasNationalism = unit.Template.Horde is not null && HasUpgrade( unit.Team, UpgradeTemplate.Nationalism );
+		if ( HasEffect( unit.Template, unit, "ArmorUpgrade" ) && armors.TryGetValue( unit.Template.UpgradedArmor ?? "", out var better ) ) unit.Armor = better;
+		LayMines( unit );
 		if ( hadBetterWeapons != unit.HasBetterWeapons ) unit.Guns = GunsFor( unit );
 
 		var isFaster = HasEffect( unit.Template, unit, "LocomotorSetUpgrade" );

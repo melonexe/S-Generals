@@ -68,6 +68,10 @@ public sealed class ObjectTemplate
 	/// <summary>How many soldiers fit inside, and the sounds they make going in and out.</summary>
 	public int GarrisonMax;
 	public string EnterSound, ExitSound;
+	/// <summary>Null when it isn't one.</summary>
+	public Minefield Minefield;
+	/// <summary>How far away it notices hidden mines, and how far its neutron blast reaches.</summary>
+	public float MineSight, NeutronRadius;
 	/// <summary>Null when it can't form one.</summary>
 	public Horde Horde;
 
@@ -101,6 +105,9 @@ public sealed class ObjectTemplate
 		=> ((isUpgraded ? WeaponSets.FirstOrDefault( x => x.Conditions is ["PLAYER_UPGRADE"] ) : null) ?? Plain( WeaponSets ))?.Values.GetValueOrDefault( slot );
 	public string Armor => Plain( ArmorSets )?.Values.GetValueOrDefault( "Armor" );
 
+	public string UpgradedArmor => ArmorSets.FirstOrDefault( x => x.Conditions is ["PLAYER_UPGRADE"] )?.Values.GetValueOrDefault( "Armor" );
+	public string MineClearer => WeaponSets.FirstOrDefault( x => x.Conditions is ["MINE_CLEARING_DETAIL"] )?.Values.GetValueOrDefault( "PRIMARY" );
+
 	static Set Plain( List<Set> sets ) => sets.FirstOrDefault( x => x.Conditions.Length == 0 );
 
 	ObjectTemplate Copy() => new()
@@ -116,7 +123,7 @@ public sealed class ObjectTemplate
 		WeaponSets = new( WeaponSets ),
 		ArmorSets = new( ArmorSets ),
 		Sounds = new( Sounds, Sounds.Comparer ),
-		Deaths = new( Deaths ), Upgrades = new( Upgrades ), Horde = Horde, GarrisonMax = GarrisonMax, EnterSound = EnterSound, ExitSound = ExitSound
+		Deaths = new( Deaths ), Upgrades = new( Upgrades ), Horde = Horde, GarrisonMax = GarrisonMax, EnterSound = EnterSound, ExitSound = ExitSound, Minefield = Minefield, MineSight = MineSight, NeutronRadius = NeutronRadius
 	};
 
 	void Read( IniFile.Block block )
@@ -191,6 +198,10 @@ public sealed class ObjectTemplate
 					if ( UpgradeEffect.Read( child ) is { } effect ) Upgrades.Add( effect );
 					if ( child.Name == "HordeUpdate" ) Horde = Horde.Read( child );
 					if ( child.Name == "GarrisonContain" ) ReadGarrison( child );
+					if ( child.Name == "MinefieldBehavior" ) (Minefield = new()).Read( child );
+					if ( child.Name == "AutoHealBehavior" ) Minefield?.Read( child );
+					if ( child.Name == "StealthDetectorUpdate" ) ReadDetector( child );
+					if ( child.Name == "NeutronBlastBehavior" ) NeutronRadius = child.Fields.FirstOrDefault( x => x.Name == "BlastRadius" ) is { Name: not null } blast ? blast.Number : 10;
 					if ( Death.Read( child ) is { } death )
 					{
 						if ( !ownDeaths ) Deaths.Clear();
@@ -226,6 +237,14 @@ public sealed class ObjectTemplate
 				values[field.Values.Length > 1 ? field.Text : valueField] = field.Values[^1];
 		}
 		return new Set( conditions, values );
+	}
+
+	/// <summary>Sees as far as the object does unless it says otherwise.</summary>
+	void ReadDetector( IniFile.Block module )
+	{
+		var range = module.Fields.FirstOrDefault( x => x.Name == "DetectionRange" );
+		if ( module.Fields.Any( x => x.Name == "ExtraRequiredKindOf" && !x.Values.Contains( "MINE" ) ) ) return;
+		MineSight = range.Name is not null && range.Number > 0 ? range.Number : VisionRange;
 	}
 
 	void ReadGarrison( IniFile.Block module )

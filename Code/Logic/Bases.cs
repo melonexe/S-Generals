@@ -154,7 +154,7 @@ public sealed partial class Battle
 
 	public MakeAnswer CanMake( Unit maker, ObjectTemplate what )
 	{
-		if ( !maker.IsReady || Makes.GetValueOrDefault( maker.Template.CommandSet )?.Contains( what.Name ) != true ) return MakeAnswer.NotFromHere;
+		if ( !maker.IsReady || Makes.GetValueOrDefault( CommandSetOf( maker ) )?.Contains( what.Name ) != true ) return MakeAnswer.NotFromHere;
 		if ( !maker.IsDozer && maker.Template.Economy.CreatePoint is null ) return MakeAnswer.NotFromHere;
 		if ( what.MaxCount > 0 )
 		{

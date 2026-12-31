@@ -35,6 +35,8 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 	const int Slots = 14, QueueSlots = 9, UpgradeSlots = 5, FrontLayers = 3, ShortestTip = 102;
 	const float PowerBase = 7, PowerIntervals = 3, YellowRange = 5;
 
+	const string MineClearing = "USES_MINE_CLEARING_WEAPONSET";
+
 	enum Look { Normal, Grey, Dark }
 
 	/// <summary>Missing marks what the original does here and this version can't yet. Job is only for a place in the queue, Soldier for who is inside.</summary>
@@ -110,9 +112,9 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 		// Houses and the like have no buttons of their own
 		if ( Single is { Template: { CommandSet: "", GarrisonMax: > 0 } } )
 			return files.Button( slot switch { <= StructureExits => "Command_StructureExit", StructureStop => "Command_Stop", StructureEvacuate => "Command_Evacuate", _ => "" } );
-		var first = files.ButtonIn( group[0].Template.CommandSet, slot );
+		var first = files.ButtonIn( battle.CommandSetOf( group[0] ), slot );
 		if ( group.Length == 1 ) return first;
-		var all = group.Select( x => files.ButtonIn( x.Template.CommandSet, slot ) ).ToArray();
+		var all = group.Select( x => files.ButtonIn( battle.CommandSetOf( x ), slot ) ).ToArray();
 		if ( all.FirstOrDefault( x => x?.Command == "ATTACK_MOVE" ) is { } advance ) return advance;
 		return first is not null && first.Options.Contains( "OK_FOR_MULTI_SELECT" ) && all.All( x => x == first ) ? first : null;
 	}
@@ -135,6 +137,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 			case "PLAYER_UPGRADE" or "OBJECT_UPGRADE" when files.Upgrades.TryGetValue( button.Upgrade, out var upgrade ) && battle.CanResearch( unit, upgrade ) is var answer and not MakeAnswer.NotFromHere:
 				return answer switch { MakeAnswer.Ok => Look.Normal, MakeAnswer.AlreadyDone or MakeAnswer.Underway => Look.Dark, _ => Look.Grey };
 			case "SELL" or "STOP" or "ATTACK_MOVE": return Look.Normal;
+			case "FIRE_WEAPON" when button.Options.Contains( MineClearing ): return Look.Normal;
 			case "EVACUATE": return group.Any( x => x.Garrison.Count > 0 ) ? Look.Normal : Look.Grey;
 			case "SET_RALLY_POINT" when unit.Template.Economy.CreatePoint is not null: return Look.Normal;
 			default:
@@ -143,7 +146,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 		}
 	}
 
-	bool IsIdleDozer( Unit unit ) => unit is { Team: BattleGame.Player, IsDozer: true, IsReady: true, Work: null } && unit.Path.Count == 0;
+	bool IsIdleDozer( Unit unit ) => unit is { Team: BattleGame.Player, IsDozer: true, IsReady: true, Work: null, Clearing: null } && unit.Path.Count == 0;
 
 	public void Click( Vector2 mouse )
 	{
@@ -185,6 +188,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar 
 			case "PLAYER_UPGRADE" or "OBJECT_UPGRADE": battle.Research( group[0], files.Upgrades[button.Upgrade] ); break;
 			case "SET_RALLY_POINT": game.StartRally(); break;
 			case "ATTACK_MOVE": game.StartAttackMove(); break;
+			case "FIRE_WEAPON": game.StartClearing(); break;
 			case "STOP":
 				foreach ( var unit in group ) battle.Stop( unit );
 				break;

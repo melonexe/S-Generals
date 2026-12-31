@@ -40,6 +40,9 @@ public sealed class ModelState
 	/// <summary>Weapon slot, such as PRIMARY, to the bone its flash is on. The bone may be numbered, one for each barrel.</summary>
 	public Dictionary<string, string> MuzzleFlashes = new( StringComparer.OrdinalIgnoreCase );
 
+	/// <summary>Bones that give off an effect.</summary>
+	public List<(string Bone, string Effect)> Particles = new();
+
 	/// <summary>One is picked at random. Idle ones are picked again each time one ends.</summary>
 	public List<Animation> Animations = new();
 	public bool IsIdle, RandomStart, Restarts;
@@ -97,7 +100,7 @@ public sealed class ModelState
 	{
 		Model = Model, Turret = Turret, TurretPitch = TurretPitch, TurretArtAngle = TurretArtAngle, Mode = Mode,
 		MinSpeed = MinSpeed, MaxSpeed = MaxSpeed, IsIdle = IsIdle, RandomStart = RandomStart, Restarts = Restarts, Rises = Rises,
-		Animations = new( Animations ), MuzzleFlashes = new( MuzzleFlashes, MuzzleFlashes.Comparer )
+		Animations = new( Animations ), MuzzleFlashes = new( MuzzleFlashes, MuzzleFlashes.Comparer ), Particles = new( Particles )
 	};
 
 	void Read( IniFile.Block block )
@@ -111,6 +114,7 @@ public sealed class ModelState
 				case "turretpitch": TurretPitch = NameIn( field ); break;
 				case "turretartangle": TurretArtAngle = field.Radians; break;
 				case "weaponmuzzleflash" when field.Values.Length > 1: MuzzleFlashes[field.Text] = field.Values[1]; break;
+				case "particlesysbone" when field.Values.Length > 1: Particles.Add( (field.Text, field.Values[1]) ); break;
 				case "animationmode": Mode = field.Text.ToUpperInvariant(); break;
 				case "animationspeedfactorrange": (MinSpeed, MaxSpeed) = (field.Number, IniFile.ParseNumber( field.Values[^1] )); break;
 				case "flags":

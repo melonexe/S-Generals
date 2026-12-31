@@ -30,7 +30,7 @@ public sealed class WeaponTemplate
 {
 	public string Name;
 	public float PrimaryDamage, PrimaryDamageRadius, SecondaryDamage, SecondaryDamageRadius;
-	public float AttackRange, MinimumAttackRange, ScatterRadius, AimDelta;
+	public float AttackRange, MinimumAttackRange, ContinueRange, ScatterRadius, AimDelta;
 	public float Speed = 999999;
 	public string DamageType = "EXPLOSION", ProjectileObject, FireSound, FireFX, DetonationFX, DeathType = "NORMAL";
 	public int ClipSize, ClipReloadFrames, MinShotDelay, MaxShotDelay, PreAttackDelay;
@@ -54,6 +54,7 @@ public sealed class WeaponTemplate
 				case "SecondaryDamage": SecondaryDamage = field.Number; break;
 				case "SecondaryDamageRadius": SecondaryDamageRadius = field.Number; break;
 				case "AttackRange": AttackRange = field.Number; break;
+				case "ContinueAttackRange": ContinueRange = field.Number; break;
 				case "MinimumAttackRange": MinimumAttackRange = field.Number; break;
 				case "ScatterRadius": ScatterRadius = field.Number; break;
 				case "AcceptableAimDelta": AimDelta = field.Radians; break;
