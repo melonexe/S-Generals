@@ -230,7 +230,7 @@ public sealed class Opponent
 	{
 		foreach ( var building in Mine.Where( x => x.IsReady && x.Queue.Count == 0 ).ToArray() )
 			foreach ( var name in battle.Researches.GetValueOrDefault( building.Template.CommandSet ) ?? [] )
-				if ( battle.Upgrades.TryGetValue( name, out var upgrade ) && battle.MoneyOf( team ) >= upgrade.Cost * 2 && battle.Research( building, upgrade ) == MakeAnswer.Ok ) return;
+				if ( battle.Upgrades.TryGetValue( name, out var upgrade ) && !upgrade.IsForOne && battle.MoneyOf( team ) >= upgrade.Cost * 2 && battle.Research( building, upgrade ) == MakeAnswer.Ok ) return;
 	}
 
 	void Lead()

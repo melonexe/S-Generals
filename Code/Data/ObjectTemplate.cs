@@ -38,6 +38,8 @@ public sealed class ObjectTemplate
 	public int BuildCost, BuildFrames, RefundValue, EnergyProduction, MaxCount;
 	/// <summary>Radians.</summary>
 	public float PlacementAngle;
+	/// <summary>How the radar shows it: STRUCTURE, UNIT, LOCAL_UNIT_ONLY or NOT_ON_RADAR. INVALID leaves it to the rules.</summary>
+	public string RadarPriority = "INVALID";
 	public string DisplayName = "", CommandSet = "", ButtonImage = "", Portrait = "";
 	/// <summary>The upgrades shown beside the portrait, by number from 1.</summary>
 	public Dictionary<int, string> ShownUpgrades = new();
@@ -103,7 +105,7 @@ public sealed class ObjectTemplate
 		Side = Side, Model = Model, Geometry = Geometry,
 		VisionRange = VisionRange, MaxHealth = MaxHealth, Scale = Scale, BuildCost = BuildCost, BuildFrames = BuildFrames, RefundValue = RefundValue,
 		EnergyProduction = EnergyProduction, MaxCount = MaxCount, PlacementAngle = PlacementAngle, DisplayName = DisplayName, CommandSet = CommandSet,
-		ButtonImage = ButtonImage, Portrait = Portrait, ShownUpgrades = new( ShownUpgrades ), Prerequisites = Prerequisites, NeedsScience = NeedsScience, Economy = Economy.Copy(),
+		RadarPriority = RadarPriority, ButtonImage = ButtonImage, Portrait = Portrait, ShownUpgrades = new( ShownUpgrades ), Prerequisites = Prerequisites, NeedsScience = NeedsScience, Economy = Economy.Copy(),
 		MajorRadius = MajorRadius, MinorRadius = MinorRadius, Height = Height,
 		HasTurret = HasTurret, TurretTurnRate = TurretTurnRate, States = States, ignored = ignored,
 		KindOf = new( KindOf, KindOf.Comparer ),
@@ -135,6 +137,7 @@ public sealed class ObjectTemplate
 				case "buttonimage": ButtonImage = field.Values.FirstOrDefault( "" ); break;
 				case "selectportrait": Portrait = field.Values.FirstOrDefault( "" ); break;
 				case "upgradecameo1" or "upgradecameo2" or "upgradecameo3" or "upgradecameo4" or "upgradecameo5": ShownUpgrades[field.Name[^1] - '0'] = field.Values.FirstOrDefault( "" ); break;
+				case "radarpriority": RadarPriority = field.Text.ToUpperInvariant(); break;
 				case "scale": Scale = field.Number; break;
 				case "geometry": Geometry = field.Text.ToUpperInvariant(); break;
 				case "geometrymajorradius": MajorRadius = field.Number; break;

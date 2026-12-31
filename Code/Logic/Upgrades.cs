@@ -30,6 +30,8 @@ using System.Numerics;
 
 public sealed partial class Unit
 {
+	/// <summary>What it bought only for itself.</summary>
+	internal readonly HashSet<string> OwnUpgrades = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>Set by its side's upgrades.</summary>
 	internal bool HasBetterWeapons, HasWeaponBonus, HasNationalism;
 	/// <summary>True among enough of its kind, or next to one that is.</summary>
@@ -65,12 +67,21 @@ public sealed partial class Battle
 
 	readonly HashSet<(int Team, string Name)> researched = new();
 	public bool HasUpgrade( int team, string name ) => researched.Contains( (team, name) );
+	/// <summary>Whether this one has it, from its side or by itself.</summary>
+	public bool HasUpgrade( Unit unit, string name ) => unit.OwnUpgrades.Contains( name ) || HasUpgrade( unit.Team, name );
+
+	/// <summary>A side sees its radar while something of its own has one and there's enough power.</summary>
+	public bool HasRadar( int team )
+	{
+		var radars = Owned( team ).Where( x => !x.IsUnderConstruction ).SelectMany( x => x.Template.Upgrades.Where( effect => effect.Kind == "RadarUpgrade" && IsActive( effect, x ) ) ).ToArray();
+		return radars.Any( x => x.WorksWithoutPower ) || (radars.Length > 0 && HasPower( team ));
+	}
 
 	public MakeAnswer CanResearch( Unit building, UpgradeTemplate upgrade )
 	{
 		if ( !building.IsReady || Researches.GetValueOrDefault( building.Template.CommandSet )?.Contains( upgrade.Name ) != true ) return MakeAnswer.NotFromHere;
-		if ( HasUpgrade( building.Team, upgrade.Name ) ) return MakeAnswer.AlreadyDone;
-		if ( Owned( building.Team ).Any( x => x.Queue.Any( job => job.Upgrade == upgrade ) ) ) return MakeAnswer.Underway;
+		if ( HasUpgrade( building, upgrade.Name ) ) return MakeAnswer.AlreadyDone;
+		if ( (upgrade.IsForOne ? [building] : Owned( building.Team )).Any( x => x.Queue.Any( job => job.Upgrade == upgrade ) ) ) return MakeAnswer.Underway;
 		if ( building.Queue.Count >= building.Template.Economy.MaxQueue ) return MakeAnswer.QueueFull;
 		return upgrade.Cost > MoneyOf( building.Team ) ? MakeAnswer.NoMoney : MakeAnswer.Ok;
 	}
@@ -92,23 +103,24 @@ public sealed partial class Battle
 		if ( job.Done < 1 ) return;
 
 		building.Queue.Remove( job );
-		researched.Add( (building.Team, job.Upgrade.Name) );
+		if ( job.Upgrade.IsForOne ) building.OwnUpgrades.Add( job.Upgrade.Name );
+		else researched.Add( (building.Team, job.Upgrade.Name) );
 		foreach ( var unit in Owned( building.Team ).ToArray() ) ApplyUpgrades( unit );
 		Researched?.Invoke( building, job.Upgrade );
 	}
 
-	bool IsActive( UpgradeEffect effect, int team ) => effect.IsActive( x => HasUpgrade( team, x ) );
-	bool HasEffect( ObjectTemplate template, int team, string kind ) => template.Upgrades.Any( x => x.Kind == kind && IsActive( x, team ) );
+	bool IsActive( UpgradeEffect effect, Unit unit ) => effect.IsActive( x => HasUpgrade( unit, x ) );
+	bool HasEffect( ObjectTemplate template, Unit unit, string kind ) => template.Upgrades.Any( x => x.Kind == kind && IsActive( x, unit ) );
 
 	void ApplyUpgrades( Unit unit )
 	{
 		var hadBetterWeapons = unit.HasBetterWeapons;
-		unit.HasBetterWeapons = HasEffect( unit.Template, unit.Team, "WeaponSetUpgrade" );
-		unit.HasWeaponBonus = HasEffect( unit.Template, unit.Team, "WeaponBonusUpgrade" );
+		unit.HasBetterWeapons = HasEffect( unit.Template, unit, "WeaponSetUpgrade" );
+		unit.HasWeaponBonus = HasEffect( unit.Template, unit, "WeaponBonusUpgrade" );
 		unit.HasNationalism = unit.Template.Horde is not null && HasUpgrade( unit.Team, UpgradeTemplate.Nationalism );
 		if ( hadBetterWeapons != unit.HasBetterWeapons ) unit.Guns = GunsFor( unit );
 
-		var isFaster = HasEffect( unit.Template, unit.Team, "LocomotorSetUpgrade" );
+		var isFaster = HasEffect( unit.Template, unit, "LocomotorSetUpgrade" );
 		if ( isFaster && locomotors.TryGetValue( unit.Template.Locomotors.GetValueOrDefault( "SET_NORMAL_UPGRADED" )?.FirstOrDefault() ?? "", out var faster ) ) unit.Locomotor = faster;
 	}
 
@@ -124,7 +136,7 @@ public sealed partial class Battle
 	float DamageShare( Unit unit, WeaponTemplate weapon )
 	{
 		var conditions = unit.WeaponConditions().ToHashSet();
-		if ( Objects.TryGetValue( weapon.ProjectileObject ?? "", out var shell ) && HasEffect( shell, unit.Team, "WeaponBonusUpgrade" ) ) conditions.Add( "PLAYER_UPGRADE" );
+		if ( Objects.TryGetValue( weapon.ProjectileObject ?? "", out var shell ) && HasEffect( shell, unit, "WeaponBonusUpgrade" ) ) conditions.Add( "PLAYER_UPGRADE" );
 		return BonusOf( weapon, conditions, "DAMAGE" );
 	}
 
@@ -175,7 +187,7 @@ public sealed partial class Battle
 	void BlowUp( Unit unit, string deathType )
 	{
 		if ( unit.IsUnderConstruction ) return;
-		foreach ( var effect in unit.Template.Upgrades.Where( x => x.DeathWeapon is not null && x.Deaths.Covers( deathType ) && IsActive( x, unit.Team ) ) )
+		foreach ( var effect in unit.Template.Upgrades.Where( x => x.DeathWeapon is not null && x.Deaths.Covers( deathType ) && IsActive( x, unit ) ) )
 		{
 			if ( !weapons.TryGetValue( effect.DeathWeapon, out var weapon ) ) continue;
 			shots.Add( new Shot( Frame + 1, unit, null, unit.Position, weapon, 1 ) );

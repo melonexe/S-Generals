@@ -28,8 +28,8 @@ using SGenerals.Logic;
 namespace SGenerals;
 
 /// <summary>The original's bar along the bottom. Its layout, pictures, colors and words come from the player's own copy of the game.</summary>
-// shortcut: no radar, general's points, menus, chat, beacons or attack warning light, add each with what it belongs to
-sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
+// shortcut: no general's points, menus, chat or beacons, add each with what it belongs to
+sealed class CommandBar( GameFiles files, Battle battle, BattleGame game, Radar radar )
 {
 	const int Slots = 14, QueueSlots = 9, UpgradeSlots = 5, FrontLayers = 3, ShortestTip = 102;
 	const float PowerBase = 7, PowerIntervals = 3, YellowRange = 5;
@@ -64,6 +64,10 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		var down = isLow ? MathF.Floor( Screen.Height * 0.9f ) - MathF.Floor( files.Windows["ControlBarParent"].Area.Top * high ) : 0;
 		return Rect.FromPoints( new Vector2( MathF.Floor( edges.Left * wide ), MathF.Floor( edges.Top * high ) + down ), new Vector2( MathF.Floor( edges.Right * wide ), MathF.Floor( edges.Bottom * high ) + down ) );
 	}
+
+	Rect RadarArea => Area( "LeftHUD" ).Shrink( 1 );
+	/// <summary>Where on the ground the mouse points on the radar, or null.</summary>
+	public Vector2? OnRadar( Vector2 mouse ) => files.Bar is null ? null : radar.PlaceAt( RadarArea, mouse );
 
 	public bool IsOver( Vector2 mouse ) => files.SolidAreas.Any( x => Area( x ).IsInside( mouse ) );
 
@@ -114,7 +118,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 				if ( !files.Objects.TryGetValue( button.Object, out var makes ) ) return null;
 				if ( unit.Work is { IsUnderConstruction: true } ) return Look.Grey;
 				return battle.CanMake( unit, makes ) switch { MakeAnswer.Ok => Look.Normal, MakeAnswer.NotFromHere => null, _ => Look.Grey };
-			case "PLAYER_UPGRADE" when files.Upgrades.TryGetValue( button.Upgrade, out var upgrade ) && battle.CanResearch( unit, upgrade ) is var answer and not MakeAnswer.NotFromHere:
+			case "PLAYER_UPGRADE" or "OBJECT_UPGRADE" when files.Upgrades.TryGetValue( button.Upgrade, out var upgrade ) && battle.CanResearch( unit, upgrade ) is var answer and not MakeAnswer.NotFromHere:
 				return answer switch { MakeAnswer.Ok => Look.Normal, MakeAnswer.AlreadyDone or MakeAnswer.Underway => Look.Dark, _ => Look.Grey };
 			case "SELL" or "STOP" or "ATTACK_MOVE": return Look.Normal;
 			case "SET_RALLY_POINT" when unit.Template.Economy.CreatePoint is not null: return Look.Normal;
@@ -159,7 +163,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 			case "DOZER_CONSTRUCT_CANCEL": battle.Cancel( Single ); break;
 			case "DOZER_CONSTRUCT": game.StartPlacing( group[0], files.Objects[button.Object] ); break;
 			case "UNIT_BUILD": battle.Train( group[0], files.Objects[button.Object] ); break;
-			case "PLAYER_UPGRADE": battle.Research( group[0], files.Upgrades[button.Upgrade] ); break;
+			case "PLAYER_UPGRADE" or "OBJECT_UPGRADE": battle.Research( group[0], files.Upgrades[button.Upgrade] ); break;
 			case "SET_RALLY_POINT": game.StartRally(); break;
 			case "ATTACK_MOVE": game.StartAttackMove(); break;
 			case "STOP":
@@ -181,6 +185,8 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		if ( !isLow ) Fill( ui, new Rect( 0, Screen.Height * 0.8f, Screen.Width, Screen.Height * 0.2f ), Color.Black );
 		foreach ( var part in scheme.Parts.Where( x => x.Layer >= FrontLayers ) ) DrawPart( ui, part );
 
+		radar.Draw( ui, RadarArea, camera, isLow ? Screen.Height : Screen.Height * 0.8f );
+
 		if ( IsMaking || group.Length == 0 ) Image( ui, scheme.Image( "RightHUDImage" ), Area( "RightHUD" ) );
 		else DrawPortrait( ui, group[0] );
 
@@ -193,7 +199,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		var large = Area( "ButtonLarge" );
 		// The names of these two are the wrong way round in the original's files, and its code expects that
 		Image( ui, scheme.Image( toggle + (!large.IsInside( mouse ) ? "On" : Input.Down( "attack1" ) ? "Pushed" : "In") ), large );
-		Image( ui, scheme.Image( "UAttackButtonEnable" ), Area( "WinUAttack" ) );
+		Image( ui, scheme.Image( radar.IsGlowing ? "UAttackButtonHightlited" : "UAttackButtonEnable" ), Area( "WinUAttack" ) );
 		Text( ui, "MoneyDisplay", files.Words( "GUI:ControlBarMoneyDisplay", battle.MoneyOf( BattleGame.Player ) ) );
 		DrawPower( ui );
 		foreach ( var part in scheme.Parts.Where( x => x.Layer < FrontLayers ) ) DrawPart( ui, part );
@@ -224,7 +230,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		Image( ui, unit.Template.Portrait, Area( "CameoWindow" ) );
 		for ( var i = 1; i <= UpgradeSlots; i++ )
 			if ( unit.Template.ShownUpgrades.TryGetValue( i, out var name ) && files.Upgrades.TryGetValue( name, out var upgrade ) )
-				Image( ui, upgrade.Image, Area( $"UnitUpgrade{i}" ), isGrey: !battle.HasUpgrade( unit.Team, name ) );
+				Image( ui, upgrade.Image, Area( $"UnitUpgrade{i}" ), isGrey: !battle.HasUpgrade( unit, name ) );
 	}
 
 	void DrawButton( Painter ui, Shown item, Vector2 mouse )
@@ -329,7 +335,7 @@ sealed class CommandBar( GameFiles files, Battle battle, BattleGame game )
 		}
 		if ( button.Command is not ("PLAYER_UPGRADE" or "OBJECT_UPGRADE") || !files.Upgrades.TryGetValue( button.Upgrade, out var upgrade ) ) return (name, "", text);
 
-		if ( battle.HasUpgrade( BattleGame.Player, upgrade.Name ) ) return (name, "", files.Words( "TOOLTIP:AlreadyUpgradedDefault" ));
+		if ( battle.HasUpgrade( group[0], upgrade.Name ) ) return (name, "", files.Words( "TOOLTIP:AlreadyUpgradedDefault" ));
 		if ( !item.IsMissing )
 			switch ( battle.CanResearch( group[0], upgrade ) )
 			{

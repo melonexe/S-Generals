@@ -25,8 +25,7 @@ using System.Linq;
 
 namespace SGenerals.Data;
 
-/// <summary>Something a building researches for a whole side.</summary>
-// shortcut: upgrades bought for a single object, such as mines or an Overlord's gun, are left out, add them with what they put on the object
+/// <summary>Something a building researches for a whole side, or only for itself.</summary>
 public sealed class UpgradeTemplate( string name )
 {
 	/// <summary>The original looks for this one by name too.</summary>
@@ -35,6 +34,8 @@ public sealed class UpgradeTemplate( string name )
 	public readonly string Name = name;
 	public string Label = "", Image = "", Sound;
 	public int Cost, Frames;
+	/// <summary>Only for the object that bought it, such as a command centre's radar.</summary>
+	public bool IsForOne;
 
 	public static Dictionary<string, UpgradeTemplate> ReadAll( string text )
 	{
@@ -49,6 +50,7 @@ public sealed class UpgradeTemplate( string name )
 					case "displayname": upgrade.Label = field.Text; break;
 					case "buttonimage": upgrade.Image = field.Text; break;
 					case "researchsound": upgrade.Sound = field.Text; break;
+					case "type": upgrade.IsForOne = field.Text.Equals( "OBJECT", StringComparison.OrdinalIgnoreCase ); break;
 					case "buildcost": upgrade.Cost = field.Integer; break;
 					case "buildtime": upgrade.Frames = (int)(field.Number * IniFile.FramesPerSecond); break;
 				}
@@ -63,13 +65,13 @@ public sealed class UpgradeEffect
 {
 	public string Kind = "", DeathWeapon;
 	public string[] TriggeredBy = [], ConflictsWith = [];
-	public bool NeedsAll, StartsActive;
+	public bool NeedsAll, StartsActive, WorksWithoutPower;
 	public DeathTypes Deaths = new();
 
 	/// <summary>Null for a module this project doesn't carry out yet.</summary>
 	public static UpgradeEffect Read( IniFile.Block module )
 	{
-		if ( module.Name is not ("WeaponSetUpgrade" or "WeaponBonusUpgrade" or "LocomotorSetUpgrade" or "FireWeaponWhenDeadBehavior") ) return null;
+		if ( module.Name is not ("WeaponSetUpgrade" or "WeaponBonusUpgrade" or "LocomotorSetUpgrade" or "RadarUpgrade" or "FireWeaponWhenDeadBehavior") ) return null;
 		var effect = new UpgradeEffect { Kind = module.Name };
 		foreach ( var field in module.Fields )
 		{
@@ -79,6 +81,7 @@ public sealed class UpgradeEffect
 				case "conflictswith": effect.ConflictsWith = field.Values; break;
 				case "requiresalltriggers": effect.NeedsAll = field.Flag; break;
 				case "startsactive": effect.StartsActive = field.Flag; break;
+				case "disableproof": effect.WorksWithoutPower = field.Flag; break;
 				case "deathweapon": effect.DeathWeapon = field.Text; break;
 				case "deathtypes": effect.Deaths = new( field ); break;
 			}

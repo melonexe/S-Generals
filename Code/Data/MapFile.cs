@@ -41,6 +41,8 @@ public sealed class MapFile
 	public sealed record MapObject( string Name, float X, float Y, float Z, float Angle, int Flags, Dictionary<string, object> Properties );
 
 	public int Width, Height, Border;
+	/// <summary>The cells a battle may use, from the inside of the border.</summary>
+	public int PlayWidth, PlayHeight;
 	public byte[] Heights = [];
 	public short[] Tiles = [];
 	public bool[] Cliffs = [];
@@ -59,6 +61,7 @@ public sealed class MapFile
 	public MapFile( int width, int height, byte[] heights )
 	{
 		(Width, Height, Heights) = (width, height, heights);
+		(PlayWidth, PlayHeight) = (width, height);
 		Tiles = new short[heights.Length];
 		Cliffs = new bool[heights.Length];
 		(BlendIndices, ExtraBlendIndices, CliffTextureIndices) = (new short[heights.Length], new short[heights.Length], new short[heights.Length]);
@@ -125,7 +128,14 @@ public sealed class MapFile
 		Width = Int();
 		Height = Int();
 		Border = version >= 3 ? Int() : 0;
-		if ( version >= 4 ) Take( 8 * Int() );
+		(PlayWidth, PlayHeight) = (Width - 2 * Border, Height - 2 * Border);
+		// Scripts can switch to the others, which only missions do
+		var areas = version >= 4 ? Int() : 0;
+		if ( areas > 0 )
+		{
+			(PlayWidth, PlayHeight) = (Int(), Int());
+			Take( 8 * (areas - 1) );
+		}
 
 		var size = Int();
 		if ( Width <= 0 || Height <= 0 || size != Width * Height ) throw new InvalidDataException( "Map size doesn't match its height data" );

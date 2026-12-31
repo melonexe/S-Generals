@@ -109,6 +109,8 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 	/// <summary>Who, and the original's word for how, such as BURNED.</summary>
 	public event Action<Unit, string> Died;
 	public event Action<Unit> SetOff;
+	/// <summary>Hurt by someone else.</summary>
+	public event Action<Unit> Attacked;
 
 	readonly record struct Shot( int Frame, Unit Shooter, Unit Target, Vector2 Position, WeaponTemplate Weapon, float DamageShare );
 	readonly List<Shot> shots = new();
@@ -319,7 +321,7 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 		var radius = MathF.Max( weapon.PrimaryDamageRadius, weapon.SecondaryDamageRadius );
 		if ( radius <= 0 )
 		{
-			if ( shot.Target is not null ) Hurt( shot.Target, weapon.PrimaryDamage * shot.DamageShare, weapon );
+			if ( shot.Target is not null ) Hurt( shot.Target, weapon.PrimaryDamage * shot.DamageShare, weapon, shot.Shooter );
 			return;
 		}
 
@@ -333,14 +335,16 @@ public sealed partial class Battle( MapFile map, Dictionary<string, WeaponTempla
 				var affected = victim.Team == shot.Shooter.Team ? weapon.HurtsAllies : victim.Team == 0 ? weapon.HurtsNeutrals : weapon.HurtsEnemies;
 				if ( !affected ) continue;
 			}
-			Hurt( victim, (distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage) * shot.DamageShare, weapon );
+			Hurt( victim, (distance <= weapon.PrimaryDamageRadius ? weapon.PrimaryDamage : weapon.SecondaryDamage) * shot.DamageShare, weapon, shot.Shooter );
 		}
 	}
 
-	void Hurt( Unit unit, float damage, WeaponTemplate weapon )
+	void Hurt( Unit unit, float damage, WeaponTemplate weapon, Unit attacker )
 	{
 		if ( !unit.Alive ) return;
-		unit.Health -= unit.Armor?.Adjust( weapon.DamageType, damage ) ?? damage;
+		damage = unit.Armor?.Adjust( weapon.DamageType, damage ) ?? damage;
+		unit.Health -= damage;
+		if ( damage > 0 && attacker.Team != unit.Team ) Attacked?.Invoke( unit );
 		if ( unit.Alive ) return;
 		if ( unit.Locomotor is null ) Paths.Unblock( unit );
 		foreach ( var job in unit.Queue ) Pay( unit.Team, job.Cost );

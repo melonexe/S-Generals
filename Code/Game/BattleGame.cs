@@ -34,6 +34,7 @@ public sealed class BattleGame : Component
 	Opponent opponent;
 	BattleSounds sounds;
 	CommandBar bar;
+	Radar radar;
 	readonly Dictionary<Unit, View> views = new();
 	readonly List<(Vector3 From, Vector3 To, float Until)> tracers = new();
 	readonly HashSet<Unit> selected = new();
@@ -83,8 +84,9 @@ public sealed class BattleGame : Component
 		AddModel( "Terrain", TerrainMesh.Build( map, files.TerrainTexture ), Vector3.Zero, 0 );
 
 		battle = new Battle( map, files.Weapons, files.Armors, files.Locomotors ) { Rules = files.Rules, Objects = files.Objects, Makes = files.Makes, Upgrades = files.Upgrades, Researches = files.Researches };
-		bar = new CommandBar( files, battle, this );
 		sounds = new BattleSounds( files, new GameObject( GameObject, true, "Ear" ).AddComponent<AudioListener>() );
+		radar = new Radar( files, battle, sounds, this );
+		bar = new CommandBar( files, battle, this, radar );
 		battle.Added += AddView;
 		battle.Removed += unit =>
 		{
@@ -93,7 +95,10 @@ public sealed class BattleGame : Component
 		};
 		battle.Built += ( building, dozer ) =>
 		{
-			if ( dozer.Team == Player ) sounds.PlayOwn( dozer, "VoiceTaskComplete", GroundPoint( dozer.Position ) );
+			if ( dozer.Team != Player ) return;
+			Tell( files.Words( "DOZER:ConstructionComplete", files.NameOf( building.Template ) ) );
+			sounds.PlayOwn( dozer, "VoiceTaskComplete", GroundPoint( dozer.Position ) );
+			radar.ShowBuilt( building );
 		};
 		battle.Trained += unit =>
 		{
@@ -103,7 +108,12 @@ public sealed class BattleGame : Component
 		{
 			if ( building.Team != Player ) return;
 			Tell( files.Words( "UPGRADE:UpgradeComplete", files.Words( upgrade.Label ) ) );
+			radar.ShowUpgrade( building );
 			sounds.Play( upgrade.Sound, Player, GroundPoint( building.Position ) );
+		};
+		battle.Attacked += unit =>
+		{
+			if ( unit.Team == Player ) radar.Warn( unit );
 		};
 		battle.BlewUp += ( unit, weapon ) =>
 		{
@@ -233,7 +243,7 @@ public sealed class BattleGame : Component
 		return item;
 	}
 
-	Color TeamColor( int team ) => team switch { Player => files.Colors.GetValueOrDefault( "ColorBlue", new Color( 0.25f, 0.5f, 1 ) ), Enemy => files.Colors.GetValueOrDefault( "ColorRed", new Color( 1, 0.3f, 0.2f ) ), _ => new Color( 0.7f, 0.7f, 0.65f ) };
+	public Color TeamColor( int team ) => team switch { Player => files.Colors.GetValueOrDefault( "ColorBlue", new Color( 0.25f, 0.5f, 1 ) ), Enemy => files.Colors.GetValueOrDefault( "ColorRed", new Color( 1, 0.3f, 0.2f ) ), _ => new Color( 0.7f, 0.7f, 0.65f ) };
 
 	Vector3 GroundPoint( Vector2 position ) => new( position.x, position.y, files.Map.GroundAt( position.x, position.y ) );
 
@@ -245,6 +255,7 @@ public sealed class BattleGame : Component
 
 		Mouse.Visibility = MouseVisibility.Visible;
 		MoveCamera();
+		radar.Update();
 		bar.Update( selected );
 		TakeOrders();
 
@@ -361,7 +372,10 @@ public sealed class BattleGame : Component
 		}
 		if ( dragStart is null && bar.IsOver( mouse ) )
 		{
-			if ( Input.Pressed( "attack1" ) ) bar.Click( mouse );
+			var isRight = Input.Pressed( "attack2" );
+			if ( !isRight && !Input.Pressed( "attack1" ) ) return;
+			if ( bar.OnRadar( mouse ) is { } place ) UseRadar( place, isRight );
+			else if ( !isRight ) bar.Click( mouse );
 			return;
 		}
 		if ( settingRally )
@@ -393,6 +407,18 @@ public sealed class BattleGame : Component
 		if ( !Input.Pressed( "attack2" ) || selected.Count == 0 ) return;
 		if ( UnitAt( mouse ) is { } unit && Order( unit ) ) return;
 		if ( GroundUnder( mouse ) is { } goal ) Order( goal );
+	}
+
+	/// <summary>Looks at a place on the radar, or sends the selected units there with the button that gives orders.</summary>
+	public void UseRadar( Vector2 place, bool isOrder )
+	{
+		if ( !isOrder || selected.Count == 0 )
+		{
+			focus = GroundPoint( place );
+			return;
+		}
+		Order( GroundPoint( place ), attackMoving );
+		attackMoving = false;
 	}
 
 	public void Select( IEnumerable<Unit> units )

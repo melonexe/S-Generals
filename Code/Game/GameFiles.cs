@@ -36,6 +36,8 @@ public sealed class GameFiles
 	public Dictionary<string, LayoutWindow> Windows = new();
 	/// <summary>The parts of the command bar that stop a click from reaching the battle.</summary>
 	public Edges[] SolidAreas = [];
+	/// <summary>Sounds that belong to no unit, such as RadarNotifyOnlineSound.</summary>
+	public Dictionary<string, string> CommonSounds = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>Special powers that have to be bought with a general's points first.</summary>
 	readonly HashSet<string> boughtPowers = new( StringComparer.OrdinalIgnoreCase );
 	float fontGrowth = 0.7f;
@@ -92,6 +94,7 @@ public sealed class GameFiles
 				foreach ( var field in block.Fields.Where( x => x.Name == "Texture" ) ) files.TerrainTextures[block.Name] = field.Text;
 
 		files.Sounds = AudioEvent.ReadAll( [await Text( "data/ini/default/soundeffects.ini" ), await Text( "data/ini/soundeffects.ini" ), await Text( "data/ini/voice.ini" )] );
+		foreach ( var field in IniFile.Read( await Text( "data/ini/miscaudio.ini" ) ).SelectMany( x => x.Fields ).Where( x => x.Values.Length > 0 ) ) files.CommonSounds[field.Name] = field.Text;
 		files.Effects = AudioEvent.ReadEffects( await Text( "data/ini/fxlist.ini" ) );
 		// Speech is in a folder named after the install's language, and wins over a file of the same name outside it
 		foreach ( var sound in mount.GetAll( ResourceType.Sound ).OrderBy( x => x.RelativePath.Count( c => c == '/' ) ) )
@@ -106,7 +109,9 @@ public sealed class GameFiles
 		files.Makes = files.ButtonsBySet( x => x.Command is "UNIT_BUILD" or "DOZER_CONSTRUCT" ? x.Object : null );
 		files.Upgrades = UpgradeTemplate.ReadAll( await Text( "data/ini/upgrade.ini" ) );
 		var useful = files.Objects.Values.SelectMany( x => x.Upgrades ).SelectMany( x => x.TriggeredBy ).Append( UpgradeTemplate.Nationalism ).ToHashSet();
-		files.Researches = files.ButtonsBySet( x => x.Command == "PLAYER_UPGRADE" && useful.Contains( x.Upgrade ) ? x.Upgrade : null );
+		// shortcut: of what an object buys only for itself, just the radar, add the others with what they put on it
+		var radars = files.Objects.Values.SelectMany( x => x.Upgrades ).Where( x => x.Kind == "RadarUpgrade" ).SelectMany( x => x.TriggeredBy ).ToHashSet();
+		files.Researches = files.ButtonsBySet( x => (x.Command == "PLAYER_UPGRADE" && useful.Contains( x.Upgrade )) || (x.Command == "OBJECT_UPGRADE" && radars.Contains( x.Upgrade )) ? x.Upgrade : null );
 		// As in the original, the hand made ones are read last and win
 		foreach ( var file in mount.GetAll( ResourceType.Text ).Where( x => x.RelativePath.StartsWith( "data/ini/mappedimages/" ) ).OrderBy( x => x.RelativePath.Contains( "/handcreated/" ) ) )
 			InterfaceImage.ReadAll( await file.GetOrCreate() as string, files.images );
