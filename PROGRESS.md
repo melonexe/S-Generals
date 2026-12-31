@@ -10,15 +10,15 @@ China against one computer opponent, also China, on Alpine Assault: bases, econo
 
 ## In progress: the original's computer opponent
 
-EA's code for it has been read. **None of the C# has been written yet**, so `Code/Logic/Opponent.cs` is still the old, partly invented one.
+EA's code for it has been read, and steps 1 to 3 below are done. **Nothing plays by them yet**: `Code/Logic/Opponent.cs` is still the old, partly invented one.
 
 How the original does it: `Data/Scripts/SkirmishScripts.scb`, a loose file in the install rather than one in an archive, holds scripts and attack teams for each side. China has 316 scripts and 116 teams. The script engine runs them, they mark buildings and teams to be made, and the AI player makes them.
 
 Steps:
 
-1. Read the script file in C#. `Tools/skirmish_scripts.py` is a complete, working reader to translate.
-2. Read trigger areas (`PolygonTriggers`) and waypoint links (`WaypointsList`) from the map in `Code/Data/MapFile.cs`.
-3. Read the rest of `aidata.ini` in `Code/Data/AiRules.cs`: `Rebuilds`, `AutomaticallyBuild` and `InitiallyBuilt` for each building, gatherers by difficulty, `BaseDefenseStructure1`, and the guard and range settings.
+1. Done: the script file is read by `Code/Data/ScriptFile.cs`.
+2. Done: areas and paths are read by `Code/Data/MapFile.cs`.
+3. Done: the rest of `aidata.ini` is read by `Code/Data/AiRules.cs`.
 4. Port the script engine, teams and the AI player into `Code/Logic`, with orders to hunt, guard an area, attack an area and follow a path, and attack priorities. China uses 25 kinds of condition and 44 kinds of action.
 5. Expose the script file in the mount, which so far only offers what's in the archives, and load it in `Code/Game/GameFiles.cs`.
 6. Replace `Opponent.cs` and its use in `Code/Game/BattleGame.cs`, and update `Tools/Checks/OpponentTests.cs`.
@@ -44,6 +44,7 @@ Easy to miss in the source:
 7. A choice of side, map and difficulty, then America's and the GLA's economies
 8. Music, looping sounds, speech, particle effects, water, bridges and roads, aircraft, fog of war
 9. Menus and mouse pointers, missions, multiplayer
+10. Asked for by the owner, for later: cut voice lines as a setting, off by default. It adds lines that the game has but never plays to the matching unit's normal responses. They come only from the player's own install, through the mount: no audio from YouTube or anywhere else, and none in the repo. When a line's unit or action isn't clear, ask instead of guessing. It goes in the README's intentional differences. A first look found 88 voice events in `voice.ini` that no other data file names, many with recordings of their own, and 559 sound files that no event uses, not all of them voices
 
 ## Different on purpose
 
@@ -66,7 +67,7 @@ See the README's [intentional differences](README.md#intentional-differences). D
 | Archives | `Mount/Code/BigArchives.cs` | `Win32BIGFileSystem.cpp`, `ArchiveFileSystem.cpp` | Ported |
 | Models and animations | `Mount/Code/W3d*.cs` | `w3d_file.h`, `meshmdlio.cpp`, `htree.cpp`, `hlod.cpp`, `motchan.cpp`, `hrawanim.cpp` | Ported |
 | INI files and object data | `Code/Data/IniFile.cs`, `ObjectTemplate.cs`, `Templates.cs` | `INI.cpp`, `ThingTemplate.cpp`, `ThingFactory.cpp`, `Weapon.cpp`, `Armor.cpp`, `Locomotor.cpp` | Ported, only the fields in use |
-| Maps and terrain | `Code/Data/MapFile.cs`, `Code/Game/TerrainMesh.cs` | `DataChunk.cpp`, `WorldHeightMap.cpp` | Ported; trigger areas and waypoint links missing, cliffs approximated |
+| Maps and terrain | `Code/Data/ChunkReader.cs`, `MapFile.cs`, `Code/Game/TerrainMesh.cs` | `DataChunk.cpp`, `WorldHeightMap.cpp`, `PolygonTrigger.cpp`, `TerrainLogic.cpp` | Ported; cliffs approximated |
 | How units look and animate | `Code/Data/ModelState.cs`, `Code/Game/UnitModel.cs` | `W3DModelDraw.cpp`, `Drawable.cpp` | Ported; no in-between animations |
 | Weapons, armour and damage | `Code/Logic/Battle.cs` | `Weapon.cpp`, `WeaponSet.cpp`, `Armor.cpp` | Ported |
 | Choosing targets | `Code/Logic/Battle.cs` | `AIUpdate.cpp`, `AI.cpp`, `PartitionManager.cpp` | Ported; no line of sight or hitting back at far attackers |
@@ -79,7 +80,7 @@ See the README's [intentional differences](README.md#intentional-differences). D
 | Bunkers and houses | `Code/Logic/Garrison.cs` | `GarrisonContain.cpp`, `OpenContain.cpp` | Ported; firing points approximated |
 | Mines | `Code/Logic/Mines.cs` | `MinefieldBehavior.cpp`, `GenerateMinefieldBehavior.cpp`, `NeutonBlastBehavior.cpp` | Ported |
 | Computer opponent | `Code/Logic/Opponent.cs` | `AIPlayer.cpp`, `AISkirmishPlayer.cpp`, `AIStates.cpp`, `AIGuard.cpp` | Approximated, being replaced |
-| Scripts and teams | none | `ScriptEngine.cpp`, `ScriptConditions.cpp`, `ScriptActions.cpp`, `Scripts.cpp`, `Team.cpp`, `SidesList.cpp` | Missing, next |
+| Scripts and teams | `Code/Data/ScriptFile.cs`, reading only | `ScriptEngine.cpp`, `ScriptConditions.cpp`, `ScriptActions.cpp`, `Scripts.cpp`, `Team.cpp`, `SidesList.cpp` | Missing, next |
 | Command bar | `Code/Data/Windows.cs`, `Interface.cs`, `Code/Game/CommandBar.cs` | `ControlBar*.cpp`, `GameWindowManagerScript.cpp`, `Image.cpp`, `GameText.cpp` | Ported for China; lettering uses Windows' fonts |
 | Radar and warnings | `Code/Game/Radar.cs` | `Radar.cpp`, `W3DRadar.cpp`, `Eva.cpp` | Ported; no fog or water |
 | Camera | `Code/Game/BattleCamera.cs` | `W3DView.cpp`, `LookAtXlat.cpp` | Ported, with intentional differences; no scrolling with the screen's edge or the right button |
