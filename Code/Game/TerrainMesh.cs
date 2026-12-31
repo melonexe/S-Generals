@@ -1,16 +1,33 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Sandbox;
 using SGenerals.Data;
 
 namespace SGenerals;
 
-/// <summary>Turns a map's heights and tiles into a model, one mesh for each terrain texture.</summary>
+/// <summary>Turns a map's heights and tiles into a model, one mesh for each mix of terrain textures.</summary>
 static class TerrainMesh
 {
+	// shortcut: cliffs without their own coordinates in the map look stretched, the original works some out from the slope, port that when cliffs need to look right
+	const float TilePixels = 64;
+
+	struct Vertex
+	{
+		[VertexLayout.Position] public Vector3 Position;
+		[VertexLayout.Normal] public Vector3 Normal;
+		[VertexLayout.Tangent] public Vector4 Tangent;
+		[VertexLayout.TexCoord( 0 )] public Vector2 TexCoord;
+		/// <summary>The first blend's texture coordinates, how much of it shows, and how much of the second.</summary>
+		[VertexLayout.TexCoord( 4 )] public Vector4 First;
+		[VertexLayout.TexCoord( 5 )] public Vector4 Second;
+	}
+
+	readonly record struct Mix( MapFile.TileSet Base, MapFile.TileSet First, MapFile.TileSet Second );
+
 	public static Model Build( MapFile map, Func<string, Texture> findTexture )
 	{
-		var parts = new Dictionary<MapFile.TileSet, (List<SimpleVertex> Vertices, List<int> Indices)>();
+		var parts = new Dictionary<Mix, (List<Vertex> Vertices, List<int> Indices)>();
 		var plain = new MapFile.TileSet( "", 0, 1, 1 );
 
 		// Each tile covers two cells by two, and its index holds which quarter this cell shows
@@ -18,39 +35,54 @@ static class TerrainMesh
 		foreach ( var set in map.TileSets )
 			for ( var i = 0; i < set.Count; i++ ) owner[set.FirstTile + i] = set;
 
+		var points = new Vector2[3][];
 		for ( var y = 0; y < map.Height - 1; y++ )
 		{
 			for ( var x = 0; x < map.Width - 1; x++ )
 			{
-				var index = map.Tiles[y * map.Width + x];
-				var set = owner.GetValueOrDefault( index >> 2, plain );
-				if ( !parts.TryGetValue( set, out var part ) ) parts[set] = part = (new(), new());
+				var cell = y * map.Width + x;
+				var (first, second) = (map.Blends.ElementAtOrDefault( map.BlendIndices[cell] ), map.Blends.ElementAtOrDefault( map.ExtraBlendIndices[cell] ));
+				var cliff = map.CliffTextures.ElementAtOrDefault( map.CliffTextureIndices[cell] );
+				var set = owner.GetValueOrDefault( map.Tiles[cell] >> 2, plain );
+				// A cell without a blend can join any mix, so it uses its own texture again
+				var mix = new Mix( set, first.Corners == 0 ? set : owner.GetValueOrDefault( first.Tile >> 2, set ), second.Corners == 0 ? set : owner.GetValueOrDefault( second.Tile >> 2, set ) );
+				if ( !parts.TryGetValue( mix, out var part ) ) parts[mix] = part = (new(), new());
 
-				var tile = set == plain ? 0 : (index >> 2) - set.FirstTile;
-				var step = 0.5f / set.Width;
-				var left = (tile % set.Width * 2 + (index & 1)) * step;
-				var bottom = 1 - (tile / set.Width * 2 + (index >> 1 & 1)) * step;
+				var flip = first.Flip || second.Flip;
+				points[0] = Coordinates( map.Tiles[cell], mix.Base, plain, cliff, owner, ref flip, map, x, y );
+				points[1] = first.Corners == 0 ? points[0] : Coordinates( first.Tile, mix.First, plain, cliff, owner, ref flip, map, x, y );
+				points[2] = second.Corners == 0 ? points[0] : Coordinates( second.Tile, mix.Second, plain, cliff, owner, ref flip, map, x, y );
 
-				var first = part.Vertices.Count;
-				part.Vertices.Add( Vertex( map, x, y, left, bottom ) );
-				part.Vertices.Add( Vertex( map, x + 1, y, left + step, bottom ) );
-				part.Vertices.Add( Vertex( map, x + 1, y + 1, left + step, bottom - step ) );
-				part.Vertices.Add( Vertex( map, x, y + 1, left, bottom - step ) );
-				part.Indices.AddRange( [first, first + 1, first + 2, first, first + 2, first + 3] );
+				var start = part.Vertices.Count;
+				for ( var i = 0; i < 4; i++ )
+				{
+					var (px, py) = (x + (i is 1 or 2 ? 1 : 0), y + (i >= 2 ? 1 : 0));
+					var slopeX = (map.HeightAt( px + 1, py ) - map.HeightAt( px - 1, py )) / (2 * MapFile.CellSize);
+					var slopeY = (map.HeightAt( px, py + 1 ) - map.HeightAt( px, py - 1 )) / (2 * MapFile.CellSize);
+					part.Vertices.Add( new Vertex
+					{
+						Position = Position( map, px, py ),
+						Normal = new Vector3( -slopeX, -slopeY, 1 ).Normal,
+						Tangent = new Vector4( new Vector3( 1, 0, slopeX ).Normal, 1 ),
+						TexCoord = points[0][i],
+						First = new Vector4( points[1][i].x, points[1][i].y, first.Corners >> i & 1, second.Corners >> i & 1 ),
+						Second = new Vector4( points[2][i].x, points[2][i].y, 0, 0 )
+					} );
+				}
+				// Which way a cell is split decides how a blend fades across it
+				if ( flip ) part.Indices.AddRange( [start, start + 1, start + 3, start + 1, start + 2, start + 3] );
+				else part.Indices.AddRange( [start, start + 1, start + 2, start, start + 2, start + 3] );
 			}
 		}
 
 		var builder = Model.Builder.WithName( "terrain" );
-		foreach ( var (set, (vertices, indices)) in parts )
+		foreach ( var (mix, (vertices, indices)) in parts )
 		{
-			var material = Material.Create( $"terrain_{set.Name}", "shaders/complex.shader" );
-			material.Set( "g_tColor", (set == plain ? Checker() : findTexture( set.Name )) ?? Texture.White );
-
-			// Anything left unset shows as a checked error texture
-			material.Set( "g_tNormal", Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 255 } ).Finish() );
-			material.Set( "g_tRoughness", Texture.White );
-			material.Set( "g_tMetalness", Texture.Black );
-			material.Set( "g_tAmbientOcclusion", Texture.White );
+			Texture TextureOf( MapFile.TileSet set ) => (set == plain ? Checker() : findTexture( set.Name )) ?? Texture.White;
+			var material = Material.Create( $"terrain_{mix.Base.Name}_{mix.First.Name}_{mix.Second.Name}", "shaders/ground.shader" );
+			material.Set( "g_tColor", TextureOf( mix.Base ) );
+			material.Set( "g_tColorB", TextureOf( mix.First ) );
+			material.Set( "g_tColorC", TextureOf( mix.Second ) );
 
 			var mesh = new Mesh( material );
 			mesh.CreateVertexBuffer( vertices.Count, vertices );
@@ -61,11 +93,22 @@ static class TerrainMesh
 		return builder.Create();
 	}
 
-	static SimpleVertex Vertex( MapFile map, int x, int y, float u, float v )
+	/// <summary>Where each corner of a cell is in its texture. The corners go round from the cell's own point.</summary>
+	static Vector2[] Coordinates( int index, MapFile.TileSet set, MapFile.TileSet plain, MapFile.CliffTexture cliff, Dictionary<int, MapFile.TileSet> owner, ref bool flip, MapFile map, int x, int y )
 	{
-		var slopeX = (map.HeightAt( x + 1, y ) - map.HeightAt( x - 1, y )) / (2 * MapFile.CellSize);
-		var slopeY = (map.HeightAt( x, y + 1 ) - map.HeightAt( x, y - 1 )) / (2 * MapFile.CellSize);
-		return new( Position( map, x, y ), new Vector3( -slopeX, -slopeY, 1 ).Normal, new Vector3( 1, 0, slopeX ).Normal, new Vector2( u, v ) );
+		// On a cliff the map says itself, but only for the texture it was made with
+		if ( cliff is not null && set != plain && owner.GetValueOrDefault( cliff.Tile >> 2 ) == set )
+		{
+			if ( cliff.Flip ) flip = MathF.Abs( map.HeightAt( x, y ) - map.HeightAt( x + 1, y + 1 ) ) > MathF.Abs( map.HeightAt( x + 1, y ) - map.HeightAt( x, y + 1 ) );
+			var size = set.Width * TilePixels;
+			return Enumerable.Range( 0, 4 ).Select( i => new Vector2( cliff.Coordinates[i * 2] / size, 1 + cliff.Coordinates[i * 2 + 1] / size ) ).ToArray();
+		}
+
+		var tile = set == plain ? 0 : (index >> 2) - set.FirstTile;
+		var step = 0.5f / set.Width;
+		var left = (tile % set.Width * 2 + (index & 1)) * step;
+		var bottom = 1 - (tile / set.Width * 2 + (index >> 1 & 1)) * step;
+		return [new( left, bottom ), new( left + step, bottom ), new( left + step, bottom - step ), new( left, bottom - step )];
 	}
 
 	static Vector3 Position( MapFile map, int x, int y )

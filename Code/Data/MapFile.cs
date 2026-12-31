@@ -28,18 +28,26 @@ using System.Text;
 namespace SGenerals.Data;
 
 /// <summary>A map: its terrain and what stands on it. Heights are per grid point, tiles and cliffs per cell.</summary>
-// shortcut: base tiles only, add blends and stretched cliff textures when the terrain needs to look right
+// shortcut: blends that use an edge picture instead of fading show a hard edge, add them if a map needs it
 public sealed class MapFile
 {
 	public const float CellSize = 10, HeightScale = CellSize / 16;
 
 	public sealed record TileSet( string Name, int FirstTile, int Count, int Width );
+	/// <summary>Another tile faded in over a cell. Corners go round from the cell's own point: 1, 2, 4 and 8 for those where it shows fully.</summary>
+	public readonly record struct Blend( int Tile, int Corners, bool Flip );
+	/// <summary>Texture coordinates for a cell on a cliff, so its texture isn't stretched: a U and V for each corner, in pixels from the bottom left of the tile set.</summary>
+	public sealed record CliffTexture( int Tile, float[] Coordinates, bool Flip );
 	public sealed record MapObject( string Name, float X, float Y, float Z, float Angle, int Flags, Dictionary<string, object> Properties );
 
 	public int Width, Height, Border;
 	public byte[] Heights = [];
 	public short[] Tiles = [];
 	public bool[] Cliffs = [];
+	/// <summary>For each cell, which of the blends it has, 0 for none.</summary>
+	public short[] BlendIndices = [], ExtraBlendIndices = [], CliffTextureIndices = [];
+	public Blend[] Blends = [];
+	public CliffTexture[] CliffTextures = [];
 	public List<TileSet> TileSets = new();
 	public List<MapObject> Objects = new();
 
@@ -53,6 +61,7 @@ public sealed class MapFile
 		(Width, Height, Heights) = (width, height, heights);
 		Tiles = new short[heights.Length];
 		Cliffs = new bool[heights.Length];
+		(BlendIndices, ExtraBlendIndices, CliffTextureIndices) = (new short[heights.Length], new short[heights.Length], new short[heights.Length]);
 		FindCliffs();
 	}
 
@@ -128,13 +137,10 @@ public sealed class MapFile
 		var size = Int();
 		if ( version < 2 || size != Heights.Length ) throw new InvalidDataException( "Map tiles don't match its height data" );
 
-		var tiles = Take( size * 2 );
-		Tiles = new short[size];
-		for ( var i = 0; i < size; i++ ) Tiles[i] = BinaryPrimitives.ReadInt16LittleEndian( tiles[(i * 2)..] );
-
-		Take( size * 2 );
-		if ( version >= 6 ) Take( size * 2 );
-		if ( version >= 5 ) Take( size * 2 );
+		Tiles = Shorts( size );
+		BlendIndices = Shorts( size );
+		ExtraBlendIndices = version >= 6 ? Shorts( size ) : new short[size];
+		CliffTextureIndices = version >= 5 ? Shorts( size ) : new short[size];
 
 		Cliffs = new bool[size];
 		if ( version >= 7 )
@@ -153,7 +159,9 @@ public sealed class MapFile
 			FindCliffs();
 		}
 
-		Take( version >= 5 ? 12 : 8 );
+		Int();
+		int blends = Int(), cliffTextures = version >= 5 ? Int() : 1;
+		if ( blends is < 0 or > 1 << 16 || cliffTextures is < 0 or > 1 << 16 ) throw new InvalidDataException( "Unlikely number of blends in map" );
 		var sets = Int();
 		for ( var i = 0; i < sets; i++ )
 		{
@@ -161,6 +169,66 @@ public sealed class MapFile
 			Int();
 			TileSets.Add( new TileSet( Text(), first, count, width ) );
 		}
+
+		if ( version >= 4 )
+		{
+			Int();
+			var edges = Int();
+			for ( var i = 0; i < edges; i++ )
+			{
+				Take( 12 );
+				Text();
+			}
+		}
+
+		Blends = new Blend[Math.Max( blends, 1 )];
+		for ( var i = 1; i < blends; i++ ) Blends[i] = ReadBlend( version );
+		CliffTextures = new CliffTexture[Math.Max( cliffTextures, 1 )];
+		for ( var i = 1; i < cliffTextures; i++ )
+		{
+			var tile = Int();
+			var coordinates = new float[8];
+			for ( var j = 0; j < 8; j++ ) coordinates[j] = Real() * 2048;
+			CliffTextures[i] = new( tile, coordinates, Take( 2 )[0] != 0 );
+		}
+
+		// 0 is no blend, and so is an index the map has nothing for
+		Check( BlendIndices, Blends.Length );
+		Check( ExtraBlendIndices, Blends.Length );
+		Check( CliffTextureIndices, CliffTextures.Length );
+
+		static void Check( short[] indices, int count )
+		{
+			for ( var i = 0; i < indices.Length; i++ ) if ( indices[i] < 0 || indices[i] >= count ) indices[i] = 0;
+		}
+	}
+
+	Blend ReadBlend( int version )
+	{
+		const int inverted = 1, flipped = 2, endMark = 0x7ada0000;
+		var tile = Int();
+		var kind = Take( 5 );
+		bool across = kind[0] != 0, up = kind[1] != 0, right = kind[2] != 0, left = kind[3] != 0, isInverted = (kind[4] & inverted) != 0;
+		var flip = (across || up) && (kind[4] & flipped) != 0;
+		var isLong = version >= 3 && Take( 1 )[0] != 0;
+		var hasEdge = version >= 4 && Int() >= 0;
+		if ( Int() != endMark ) throw new InvalidDataException( "The map's blends are damaged" );
+		if ( hasEdge ) return new( tile, 0, false );
+
+		var corners = 0;
+		if ( across ) corners |= isInverted ? 1 | 8 : 2 | 4;
+		if ( up ) corners |= isInverted ? 1 | 2 : 4 | 8;
+		if ( right ) corners |= isInverted ? isLong ? 1 | 2 | 4 : 2 : isLong ? 2 | 4 | 8 : 4;
+		if ( left ) corners |= isInverted ? isLong ? 8 | 1 | 2 : 1 : isLong ? 4 | 8 | 1 : 8;
+		return new( tile, corners, flip || (right && !isInverted) || (left && isInverted) );
+	}
+
+	short[] Shorts( int count )
+	{
+		var bytes = Take( count * 2 );
+		var result = new short[count];
+		for ( var i = 0; i < count; i++ ) result[i] = BinaryPrimitives.ReadInt16LittleEndian( bytes[(i * 2)..] );
+		return result;
 	}
 
 	void FindCliffs()
